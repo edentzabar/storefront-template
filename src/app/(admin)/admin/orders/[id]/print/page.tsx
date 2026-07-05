@@ -4,6 +4,7 @@ import Image from "next/image";
 import { format } from "date-fns";
 import { he } from "date-fns/locale";
 import { prisma } from "@/lib/prisma";
+import { isAdmin } from "@/lib/session";
 import { formatPrice } from "@/lib/format";
 import { SHIPPING_LABELS, STATUS_LABELS } from "@/lib/admin/order-helpers";
 import { siteConfig } from "@/lib/site-config";
@@ -18,6 +19,13 @@ export const metadata: Metadata = {
 type Params = { params: Promise<{ id: string }> };
 
 export default async function PackingSlipPage({ params }: Params) {
+  // SECURITY: This page renders customer PII (name, phone, email) and
+  // payment last4. It lives under (admin) so the admin layout already
+  // gates it, but we enforce isAdmin() inline too — defense in depth so
+  // the page stays protected even if it's ever moved to another route
+  // group (as happened on a client fork).
+  if (!(await isAdmin())) notFound();
+
   const { id } = await params;
   const order = await prisma.order.findUnique({
     where: { id },

@@ -85,10 +85,18 @@ function serializeProduct(p: PrismaProduct): ProductView {
 
 // ---------- products ----------
 
+// Storefront listing cap. /shop, /search and /wishlist all pull the
+// catalog client-side, so we cap the payload to keep the response small
+// and fast even for a store with tens of thousands of products. Stores
+// larger than this should move to server-side pagination + full-text
+// search (flagged for a future iteration).
+const STOREFRONT_PRODUCT_CAP = 2000;
+
 export async function getAllProducts(): Promise<ProductView[]> {
   const rows = await prisma.product.findMany({
     where: { isActive: true },
     orderBy: [{ sortOrder: "asc" }, { isFeatured: "desc" }, { createdAt: "desc" }],
+    take: STOREFRONT_PRODUCT_CAP,
   });
   return rows.map(serializeProduct);
 }
@@ -106,6 +114,7 @@ export async function getSaleProducts(): Promise<ProductView[]> {
   const rows = await prisma.product.findMany({
     where: { isActive: true, NOT: { originalPrice: null } },
     orderBy: { createdAt: "desc" },
+    take: STOREFRONT_PRODUCT_CAP,
   });
   return rows.map(serializeProduct);
 }

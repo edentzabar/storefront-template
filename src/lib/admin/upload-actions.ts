@@ -7,7 +7,11 @@ async function assertAdmin() {
   if (!(await isAdmin())) throw new Error("Unauthorized");
 }
 
-const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/avif", "image/svg+xml"];
+// SECURITY: Raster formats only. SVG is intentionally excluded — an SVG
+// can embed <script> and event handlers, and once it's served from our
+// Blob domain a crafted SVG becomes a stored-XSS vector. Merchants who
+// need a vector logo should export it to PNG/WebP.
+const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 
 export async function uploadImage(formData: FormData) {

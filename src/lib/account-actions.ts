@@ -45,19 +45,28 @@ export async function deleteMyAccount(): Promise<DeleteAccountResult> {
   // a hijacked admin session could nuke the store's only admin and
   // lock everyone out. The merchant can demote / promote via the
   // make-admin CLI when needed.
-  if (me.role === "admin") {
-    const adminCount = await prisma.user.count({ where: { role: "admin" } });
-    if (adminCount <= 1) {
+  //
+  // The count-then-delete is wrapped in a single transaction so two
+  // admins racing to delete themselves can't both pass the count check
+  // and leave zero admins. Inside the tx we re-count and only delete
+  // if more than one admin remains.
+  try {
+    await prisma.$transaction(async (tx) => {
+      if (me.role === "admin") {
+        const adminCount = await tx.user.count({ where: { role: "admin" } });
+        if (adminCount <= 1) {
+          throw new Error("LAST_ADMIN");
+        }
+      }
+      await tx.user.delete({ where: { id: me.id } });
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "LAST_ADMIN") {
       return {
         ok: false,
         error: "אי אפשר למחוק את חשבון מנהל החנות היחיד דרך הפרונט. פני אלינו.",
       };
     }
-  }
-
-  try {
-    await prisma.user.delete({ where: { id: me.id } });
-  } catch (err) {
     console.error("[deleteMyAccount] failed:", err);
     return {
       ok: false,

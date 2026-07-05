@@ -57,16 +57,43 @@ export async function updateOrderStatus(orderId: string, status: string) {
     where: { id: orderId },
     select: { status: true },
   });
-  await prisma.order.update({
-    where: { id: orderId },
-    data: { status: parsed.data },
+
+  // INVENTORY: When an order transitions INTO "cancelled" from any
+  // non-cancelled status, restore the stock that placeOrder decremented.
+  // Otherwise a cancelled order permanently locks up its units.
+  // Guard on the previous status so re-saving an already-cancelled order
+  // doesn't double-restore. Only restore for items whose product still
+  // exists (productId not null after a hard-delete).
+  const isCancelling =
+    parsed.data === "cancelled" && before?.status !== "cancelled";
+
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: orderId },
+      data: { status: parsed.data },
+    });
+    if (isCancelling) {
+      const items = await tx.orderItem.findMany({
+        where: { orderId, productId: { not: null } },
+        select: { productId: true, qty: true },
+      });
+      for (const it of items) {
+        if (!it.productId) continue;
+        await tx.product.update({
+          where: { id: it.productId },
+          data: { stock: { increment: it.qty } },
+        });
+      }
+    }
   });
+
   await audit("order:status:update", "order", orderId, {
     before: before ? { status: before.status } : null,
-    after: { status: parsed.data },
+    after: { status: parsed.data, stockRestored: isCancelling || undefined },
   });
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/shop");
   invalidateOrderCaches();
   notifyStatusChange(orderId, parsed.data);
   return { ok: true };
@@ -122,21 +149,45 @@ export async function deleteOrder(orderId: string) {
 
 export async function bulkUpdateOrderStatus(orderIds: string[], status: string) {
   await assertAdmin();
-  const idsParse = z.array(z.string().min(1)).min(1).safeParse(orderIds);
+  const idsParse = z.array(z.string().min(1)).min(1).max(500).safeParse(orderIds);
   const statusParse = statusSchema.safeParse(status);
   if (!idsParse.success || !statusParse.success) {
     return { ok: false, error: "קלט לא חוקי" };
   }
-  const result = await prisma.order.updateMany({
-    where: { id: { in: idsParse.data } },
-    data: { status: statusParse.data },
+
+  // INVENTORY: restore stock for orders that are being cancelled and
+  // weren't already cancelled. Same logic as the single-order path.
+  let count = 0;
+  await prisma.$transaction(async (tx) => {
+    if (statusParse.data === "cancelled") {
+      const toCancel = await tx.order.findMany({
+        where: { id: { in: idsParse.data }, status: { not: "cancelled" } },
+        select: { id: true, items: { select: { productId: true, qty: true } } },
+      });
+      for (const order of toCancel) {
+        for (const it of order.items) {
+          if (!it.productId) continue;
+          await tx.product.update({
+            where: { id: it.productId },
+            data: { stock: { increment: it.qty } },
+          });
+        }
+      }
+    }
+    const result = await tx.order.updateMany({
+      where: { id: { in: idsParse.data } },
+      data: { status: statusParse.data },
+    });
+    count = result.count;
   });
+
   revalidatePath("/admin/orders");
+  revalidatePath("/shop");
   invalidateOrderCaches();
   for (const id of idsParse.data) {
     notifyStatusChange(id, statusParse.data);
   }
-  return { ok: true, count: result.count };
+  return { ok: true, count };
 }
 
 export async function bulkDeleteOrders(orderIds: string[]) {

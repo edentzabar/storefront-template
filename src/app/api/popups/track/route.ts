@@ -15,6 +15,24 @@ const bodySchema = z.object({
  * popup row with hot-path writes.
  */
 export async function POST(req: Request) {
+  // CSRF defense: only accept same-origin requests. The storefront
+  // popup component always sends from our own pages, so a legit call
+  // has an Origin header matching the request host. Cross-site forgery
+  // attempts from another domain won't match and get rejected. (This is
+  // belt-and-suspenders — the endpoint only bumps a counter — but it
+  // closes the finding cleanly.)
+  const origin = req.headers.get("origin");
+  if (origin) {
+    const host = req.headers.get("host");
+    try {
+      if (new URL(origin).host !== host) {
+        return NextResponse.json({ error: "forbidden" }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "bad origin" }, { status: 400 });
+    }
+  }
+
   const ip = await getClientIp();
   const rl = await rateLimit(`popup-track:${ip}`, POLICIES.metric);
   if (!rl.ok) return NextResponse.json({ error: "rate limited" }, { status: 429 });

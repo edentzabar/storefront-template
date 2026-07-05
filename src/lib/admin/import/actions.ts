@@ -12,23 +12,31 @@ async function assertAdmin() {
   if (!(await isAdmin())) throw new Error("Unauthorized");
 }
 
-const productSchema = z.object({
-  name: z.string().min(1),
-  nameEn: z.string().optional(),
-  slug: z.string().optional(),
-  sku: z.string().min(1),
-  meta: z.string().optional(),
-  description: z.string(),
-  price: z.number().int().min(0),
-  originalPrice: z.number().int().min(0).nullable().optional(),
-  stock: z.number().int().min(0),
-  image: z.string(),
-  images: z.array(z.string()),
-  categoryHint: z.string(),
-  specs: z.record(z.string(), z.string()).optional(),
-  isActive: z.boolean(),
-  isFeatured: z.boolean(),
-});
+const productSchema = z
+  .object({
+    name: z.string().min(1).max(200),
+    nameEn: z.string().max(200).optional(),
+    slug: z.string().max(120).optional(),
+    sku: z.string().min(1).max(80),
+    meta: z.string().max(200).optional(),
+    description: z.string().max(20_000),
+    price: z.number().int().min(0).max(100_000_00),
+    originalPrice: z.number().int().min(0).max(100_000_00).nullable().optional(),
+    stock: z.number().int().min(0).max(100_000),
+    image: z.string().max(2000),
+    images: z.array(z.string().max(2000)).max(20),
+    categoryHint: z.string().max(120),
+    specs: z.record(z.string(), z.string()).optional(),
+    isActive: z.boolean(),
+    isFeatured: z.boolean(),
+  })
+  // Same guard as the single-product form: a "sale" (originalPrice set)
+  // must have originalPrice >= price, otherwise the discount badge shows
+  // a negative percentage.
+  .refine((p) => p.originalPrice == null || p.originalPrice >= p.price, {
+    path: ["originalPrice"],
+    message: "originalPrice must be >= price",
+  });
 
 const batchSchema = z.object({
   products: z.array(productSchema).min(1).max(50),

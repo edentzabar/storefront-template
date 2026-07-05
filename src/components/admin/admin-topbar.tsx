@@ -156,7 +156,9 @@ export function AdminTopbar({
               <User className="size-4" />
               החשבון שלי
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => window.open("/", "_blank")}>
+            <DropdownMenuItem
+              onClick={() => window.open("/", "_blank", "noopener,noreferrer")}
+            >
               <ExternalLink className="size-4" />
               פתח את האתר
             </DropdownMenuItem>

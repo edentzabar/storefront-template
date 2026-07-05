@@ -21,7 +21,11 @@ import { NextResponse, type NextRequest } from "next/server";
 type Hit = { count: number; reset: number };
 const store = new Map<string, Hit>();
 
-const AUTH_LIMIT = 10;
+// 5 attempts per 15 min per IP. Tight enough to stop online password
+// guessing, loose enough that a real customer fumbling their password
+// a few times isn't locked out. Legitimate users who hit the wall can
+// wait 15 minutes or reset their password.
+const AUTH_LIMIT = 5;
 const AUTH_WINDOW_MS = 15 * 60_000;
 
 function getClientIp(req: NextRequest): string {
