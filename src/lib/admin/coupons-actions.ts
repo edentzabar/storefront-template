@@ -39,6 +39,17 @@ function normalize(input: unknown) {
   if (data.type === "percent" && (data.value < 1 || data.value > 100)) {
     return { ok: false as const, error: "אחוז חייב להיות בין 1 ל-100" };
   }
+  // A coupon dated in the past would list as "פעיל" in the admin but
+  // never actually apply — confusing enough that we block it outright.
+  if (data.expiresAt) {
+    const expiry = new Date(`${data.expiresAt}T23:59:59Z`);
+    if (Number.isNaN(expiry.getTime())) {
+      return { ok: false as const, error: "תאריך תפוגה לא תקין" };
+    }
+    if (expiry.getTime() < Date.now()) {
+      return { ok: false as const, error: "תאריך התפוגה כבר עבר" };
+    }
+  }
   return {
     ok: true as const,
     data: {

@@ -4,6 +4,7 @@ import type {
   Product as PrismaProduct,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { displaySku } from "@/lib/sku";
 
 // ---------- view types (what storefront components consume) ----------
 
@@ -73,7 +74,8 @@ function serializeProduct(p: PrismaProduct): ProductView {
     originalPrice: p.originalPrice,
     badge: p.badge,
     badgeType: (p.badgeType as ProductView["badgeType"]) ?? null,
-    sku: p.sku,
+    // Placeholder SKUs (auto-minted for SKU-less products) read as empty.
+    sku: displaySku(p.sku),
     stock: p.stock,
     image: p.image,
     images: ((p.images as unknown as string[] | null) ?? []),

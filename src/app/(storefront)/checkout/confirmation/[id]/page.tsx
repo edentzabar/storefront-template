@@ -70,6 +70,14 @@ export default async function ConfirmationPage({ params, searchParams }: Params)
                   <span>ביניים</span>
                   <span>{formatPrice(order.subtotal)}</span>
                 </div>
+                {order.discount > 0 && (
+                  <div className="flex justify-between text-brand-accent-dark">
+                    <span>
+                      הנחה{order.couponCode ? ` (${order.couponCode})` : ""}
+                    </span>
+                    <span>−{formatPrice(order.discount)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-brand-text-soft">
                   <span>משלוח</span>
                   <span>{order.shippingCost === 0 ? "חינם" : formatPrice(order.shippingCost)}</span>

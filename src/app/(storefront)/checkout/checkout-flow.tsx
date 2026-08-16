@@ -51,9 +51,17 @@ export function CheckoutFlow() {
 
   const [payment, setPayment] = useState<PaymentState>({ method: "card" });
   const [cardNumber, setCardNumber] = useState("");
+  // Expiry + CVV are collected for the test-mode UI. They are never sent
+  // to the server: the real PSP integration uses a hosted payment page,
+  // so card data must not touch our backend (PCI SAQ-A).
+  const [cardExpiry, setCardExpiry] = useState("");
+  const [cardCvv, setCardCvv] = useState("");
+  // `subtotal` records the cart value the discount was computed against,
+  // so we can tell when it has gone stale.
   const [appliedCoupon, setAppliedCoupon] = useState<{
     code: string;
     discount: number;
+    subtotal: number;
   } | null>(null);
 
   useEffect(() => setMounted(true), []);
@@ -68,6 +76,35 @@ export function CheckoutFlow() {
       : 30;
   const discountAmount = appliedCoupon?.discount ?? 0;
   const finalTotal = Math.max(0, total - discountAmount) + shippingCost;
+
+  // A coupon's value depends on the subtotal (percentage discounts, minimum
+  // order thresholds). If the cart changes after the coupon was applied, in
+  // this tab or another one, the frozen number stops matching what the
+  // server will charge. Re-validate against the new subtotal instead.
+  const couponCode = appliedCoupon?.code ?? null;
+  const couponSubtotal = appliedCoupon?.subtotal ?? null;
+  useEffect(() => {
+    if (couponCode === null || couponSubtotal === null) return;
+    if (couponSubtotal === total) return;
+    let cancelled = false;
+    (async () => {
+      const result = await validateCouponForCart(couponCode, total);
+      if (cancelled) return;
+      if (result.ok) {
+        setAppliedCoupon({
+          code: result.applied.code,
+          discount: result.applied.discount,
+          subtotal: total,
+        });
+      } else {
+        setAppliedCoupon(null);
+        toast.error(`הקופון ${couponCode} כבר לא תקף לעגלה הזו`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [couponCode, couponSubtotal, total]);
 
   if (mounted && items.length === 0 && !submitting) {
     return (
@@ -114,7 +151,20 @@ export function CheckoutFlow() {
 
   async function submitOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting) return; // guard against double-submit
     setSubmitting(true);
+    try {
+      await doPlaceOrder();
+    } catch (err) {
+      // A network blip or server error must never leave the shopper
+      // staring at a spinner wondering whether they were charged.
+      console.error("[checkout] placeOrder failed:", err);
+      toast.error("משהו השתבש בשליחת ההזמנה. בדקי את החיבור ונסי שוב.");
+      setSubmitting(false);
+    }
+  }
+
+  async function doPlaceOrder() {
     const result = await placeOrder({
       customer,
       shipping: {
@@ -328,8 +378,18 @@ export function CheckoutFlow() {
                   onChange={setCardNumber}
                 />
                 <div className="grid grid-cols-2 gap-4">
-                  <Field label="תוקף" placeholder="MM/YY" />
-                  <Field label="CVV" placeholder="•••" />
+                  <Field
+                    label="תוקף"
+                    placeholder="MM/YY"
+                    value={cardExpiry}
+                    onChange={setCardExpiry}
+                  />
+                  <Field
+                    label="CVV"
+                    placeholder="•••"
+                    value={cardCvv}
+                    onChange={setCardCvv}
+                  />
                 </div>
               </div>
             )}
@@ -369,7 +429,9 @@ export function CheckoutFlow() {
         subtotal={total}
         shippingCost={shippingCost}
         appliedCoupon={appliedCoupon}
-        onApplyCoupon={setAppliedCoupon}
+        onApplyCoupon={(c) =>
+          setAppliedCoupon(c === null ? null : { ...c, subtotal: total })
+        }
         mounted={mounted}
       />
       </div>

@@ -39,6 +39,12 @@ export async function updateSiteSettings(input: Record<string, string>) {
       // truthy string as true. Callers should always include the key.
       updates.push({ key, value: raw === "true" || raw === "on" || raw === "1" });
     } else if (NUMERIC_KEYS.has(key)) {
+      // Number("") is 0, which would silently turn an accidentally
+      // cleared "free shipping over" field into free shipping for
+      // everyone. Treat blank as a validation error, not as zero.
+      if (raw.trim() === "") {
+        return { ok: false, error: `${key}: יש להזין ערך מספרי` };
+      }
       const num = Number(raw);
       if (!Number.isFinite(num) || num < 0) {
         return { ok: false, error: `${key}: ערך מספרי לא חוקי` };

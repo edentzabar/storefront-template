@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { OrderStatus } from "@prisma/client";
 import { formatDistanceToNow } from "date-fns";
@@ -79,11 +79,18 @@ const COLUMNS: { status: OrderStatus; tone: string; bg: string; border: string }
 
 export function OrdersKanban({ orders }: { orders: Order[] }) {
   const [pending, startTransition] = useTransition();
-  // Local copy so drag drops can update the board optimistically. The
-  // useState initial value runs once; if the parent re-renders with new
-  // data we sync via the key prop on the parent page.
+  // Local copy so drag drops can update the board optimistically.
   const [items, setItems] = useState(orders);
   const [activeId, setActiveId] = useState<string | null>(null);
+
+  // Re-sync when the server sends fresh data (filter change, search,
+  // revalidation after a mutation). Without this the board keeps
+  // showing a stale snapshot from first mount.
+  const ordersSignature = orders.map((o) => `${o.id}:${o.status}`).join(",");
+  useEffect(() => {
+    setItems(orders);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordersSignature]);
 
   // PointerSensor with a distance constraint — clicks (no movement)
   // pass through to children so cards stay clickable AND draggable.
@@ -92,11 +99,19 @@ export function OrdersKanban({ orders }: { orders: Order[] }) {
     useSensor(KeyboardSensor),
   );
 
-  function move(id: string, to: OrderStatus) {
+  function move(id: string, to: OrderStatus, from: OrderStatus) {
     startTransition(async () => {
       const r = await bulkUpdateOrderStatus([id], to);
-      if (r.ok) toast.success(`הועבר ל"${STATUS_LABELS[to]}"`);
-      else toast.error(r.error ?? "שגיאה");
+      if (r.ok) {
+        toast.success(`הועבר ל"${STATUS_LABELS[to]}"`);
+        return;
+      }
+      // Roll the optimistic move back so the board never shows a status
+      // the database doesn't actually have.
+      setItems((prev) =>
+        prev.map((o) => (o.id === id ? { ...o, status: from } : o)),
+      );
+      toast.error(r.error ?? "שגיאה");
     });
   }
 
@@ -117,7 +132,7 @@ export function OrdersKanban({ orders }: { orders: Order[] }) {
     setItems((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)),
     );
-    move(orderId, newStatus);
+    move(orderId, newStatus, order.status);
   }
 
   const activeOrder = activeId ? items.find((o) => o.id === activeId) : null;
@@ -222,7 +237,7 @@ function KanbanCard({
 }: {
   order: Order;
   pending: boolean;
-  onMove: (id: string, to: OrderStatus) => void;
+  onMove: (id: string, to: OrderStatus, from: OrderStatus) => void;
 }) {
   const router = useRouter();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -282,7 +297,7 @@ function KanbanCard({
                 {COLUMNS.filter((c) => c.status !== order.status).map((c) => (
                   <DropdownMenuItem
                     key={c.status}
-                    onClick={() => onMove(order.id, c.status)}
+                    onClick={() => onMove(order.id, c.status, order.status)}
                   >
                     {STATUS_LABELS[c.status]}
                   </DropdownMenuItem>

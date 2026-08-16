@@ -83,21 +83,20 @@ async function uniqueCategorySlug(
   excludeId: string | null,
   client: { category: { findUnique: typeof prisma.category.findUnique } } = prisma,
 ): Promise<string> {
-  const base = desired.replace(/-\d+$/, ""); // strip pre-existing numeric suffix
-  let candidate = base;
-  let n = 1;
-  while (true) {
+  // Try the exact desired slug first. We deliberately do NOT strip a
+  // trailing number up-front: a category legitimately named "קיץ 2026"
+  // slugs to "summer-2026", and rewriting that to "summer" would break
+  // its URL on an ordinary re-save.
+  let candidate = desired;
+  for (let n = 1; n <= 999; n++) {
     const existing = await client.category.findUnique({
       where: { slug: candidate },
       select: { id: true },
     });
     if (!existing || existing.id === excludeId) return candidate;
-    n += 1;
-    candidate = `${base}-${n}`;
-    // Safety net so a bug can't infinite-loop. 999 collisions on the
-    // same slug means the merchant probably has bigger problems.
-    if (n > 999) throw new Error("לא הצלחנו לייצר slug ייחודי");
+    candidate = `${desired}-${n + 1}`;
   }
+  throw new Error("לא הצלחנו לייצר slug ייחודי");
 }
 
 /* ────────────── Create ────────────── */

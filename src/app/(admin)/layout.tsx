@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { he } from "date-fns/locale";
 import { getCurrentUser } from "@/lib/session";
+import { displaySku } from "@/lib/sku";
 import { AdminShell } from "@/components/admin/admin-shell";
 import type { AdminNotification } from "@/components/admin/notifications-bell";
 import {
@@ -44,7 +45,9 @@ export default async function AdminLayout({
       id: `stock-${p.id}`,
       type: "low-stock",
       title: `מלאי נמוך, ${p.name}`,
-      description: `${p.stock} יחידות במלאי · ${p.sku}`,
+      description: displaySku(p.sku)
+        ? `${p.stock} יחידות במלאי · ${displaySku(p.sku)}`
+        : `${p.stock} יחידות במלאי`,
       href: `/admin/products/${p.id}/edit`,
     });
   }

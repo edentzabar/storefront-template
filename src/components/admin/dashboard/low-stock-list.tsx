@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
+import { displaySku } from "@/lib/sku";
 
 type Product = {
   id: string;
@@ -57,7 +58,7 @@ export function LowStockList({ products }: { products: Product[] }) {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium truncate">{p.name}</div>
-                  <div className="text-[11px] text-muted-foreground truncate">{p.sku}</div>
+                  <div className="text-[11px] text-muted-foreground truncate">{displaySku(p.sku)}</div>
                 </div>
                 <div className="text-sm tabular-nums shrink-0">
                   <span

@@ -19,11 +19,15 @@ export function SearchView({ products, categories }: Props) {
     return products.filter((p) => {
       if (cat && p.category !== cat) return false;
       if (!query) return true;
+      // The placeholder promises מק״ט and category, so match those too.
+      // p.sku is already blanked for auto-generated placeholder SKUs.
       return (
         p.name.toLowerCase().includes(query) ||
         p.nameEn.toLowerCase().includes(query) ||
         p.meta.toLowerCase().includes(query) ||
-        p.description.toLowerCase().includes(query)
+        p.description.toLowerCase().includes(query) ||
+        p.category.toLowerCase().includes(query) ||
+        (p.sku !== "" && p.sku.toLowerCase().includes(query))
       );
     });
   }, [q, cat, products]);

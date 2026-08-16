@@ -81,8 +81,14 @@ export function CartView() {
                   <span className="px-3 text-sm min-w-[36px] text-center">{item.qty}</span>
                   <button
                     onClick={() => changeQty(item.key, 1)}
-                    className="w-9 h-9 hover:bg-brand-bg-soft flex items-center justify-center"
+                    disabled={item.maxQty != null && item.qty >= item.maxQty}
+                    className="w-9 h-9 hover:bg-brand-bg-soft flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed"
                     aria-label="הוסף"
+                    title={
+                      item.maxQty != null && item.qty >= item.maxQty
+                        ? `נשארו ${item.maxQty} במלאי`
+                        : undefined
+                    }
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -117,8 +123,12 @@ export function CartView() {
             <span className="text-brand-accent">{shippingNote}</span>
           </div>
         </div>
+        {/* Label this "before shipping" rather than "total": shipping is
+            only known once the shopper picks a method at checkout, and
+            calling it סה"כ here makes the +₪30 at checkout feel like a
+            surprise charge. */}
         <div className="flex justify-between items-baseline pt-5 mb-6">
-          <span className="text-[0.95rem] font-medium">סה"כ</span>
+          <span className="text-[0.95rem] font-medium">סה"כ לפני משלוח</span>
           <span className="font-display text-2xl text-brand-primary">{formatPrice(total)}</span>
         </div>
         <Link

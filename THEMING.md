@@ -127,8 +127,10 @@ between clients.
 1. Push the fork to its own GitHub repo.
 2. Create a new Vercel project pointing at that repo.
 3. Add env vars (DATABASE_URL, DIRECT_URL, BETTER_AUTH_*, etc.).
-4. First deploy will run `pnpm install` + `pnpm build`. Migrations run
-   automatically via the `postinstall` script.
+4. First deploy will run `pnpm install` + `pnpm build`. `postinstall` only
+   runs `prisma generate`, it does NOT apply migrations. Run
+   `pnpm prisma migrate deploy` once against the production database
+   (locally with the prod `DIRECT_URL`, or from a Vercel deploy hook).
 5. Connect the client's custom domain.
 6. Set `BETTER_AUTH_URL` + `NEXT_PUBLIC_BETTER_AUTH_URL` to the prod URL.
 

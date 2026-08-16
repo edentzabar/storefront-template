@@ -58,21 +58,24 @@ export async function updateOrderStatus(orderId: string, status: string) {
     select: { status: true },
   });
 
-  // INVENTORY: When an order transitions INTO "cancelled" from any
-  // non-cancelled status, restore the stock that placeOrder decremented.
-  // Otherwise a cancelled order permanently locks up its units.
-  // Guard on the previous status so re-saving an already-cancelled order
-  // doesn't double-restore. Only restore for items whose product still
-  // exists (productId not null after a hard-delete).
-  const isCancelling =
-    parsed.data === "cancelled" && before?.status !== "cancelled";
+  // INVENTORY: stock has to follow the cancellation state in BOTH
+  // directions.
+  //   • entering "cancelled"  → give the units back
+  //   • leaving  "cancelled"  → take them again (the order is live now)
+  // Guarding on the previous status means re-saving the same status is
+  // a no-op, so we never double-count. Items whose product was hard-
+  // deleted have productId = null and are skipped.
+  const wasCancelled = before?.status === "cancelled";
+  const willBeCancelled = parsed.data === "cancelled";
+  const isCancelling = willBeCancelled && !wasCancelled;
+  const isReinstating = wasCancelled && !willBeCancelled;
 
   await prisma.$transaction(async (tx) => {
     await tx.order.update({
       where: { id: orderId },
       data: { status: parsed.data },
     });
-    if (isCancelling) {
+    if (isCancelling || isReinstating) {
       const items = await tx.orderItem.findMany({
         where: { orderId, productId: { not: null } },
         select: { productId: true, qty: true },
@@ -81,7 +84,9 @@ export async function updateOrderStatus(orderId: string, status: string) {
         if (!it.productId) continue;
         await tx.product.update({
           where: { id: it.productId },
-          data: { stock: { increment: it.qty } },
+          data: isCancelling
+            ? { stock: { increment: it.qty } }
+            : { stock: { decrement: it.qty } },
         });
       }
     }
@@ -155,23 +160,29 @@ export async function bulkUpdateOrderStatus(orderIds: string[], status: string) 
     return { ok: false, error: "קלט לא חוקי" };
   }
 
-  // INVENTORY: restore stock for orders that are being cancelled and
-  // weren't already cancelled. Same logic as the single-order path.
+  // INVENTORY: mirror the single-order logic in both directions.
+  // Orders newly entering "cancelled" give their units back; orders
+  // leaving "cancelled" take them again.
   let count = 0;
   await prisma.$transaction(async (tx) => {
-    if (statusParse.data === "cancelled") {
-      const toCancel = await tx.order.findMany({
-        where: { id: { in: idsParse.data }, status: { not: "cancelled" } },
-        select: { id: true, items: { select: { productId: true, qty: true } } },
-      });
-      for (const order of toCancel) {
-        for (const it of order.items) {
-          if (!it.productId) continue;
-          await tx.product.update({
-            where: { id: it.productId },
-            data: { stock: { increment: it.qty } },
-          });
-        }
+    const goingToCancelled = statusParse.data === "cancelled";
+    const affected = await tx.order.findMany({
+      where: {
+        id: { in: idsParse.data },
+        // Only rows actually crossing the cancelled boundary matter.
+        status: goingToCancelled ? { not: "cancelled" } : "cancelled",
+      },
+      select: { id: true, items: { select: { productId: true, qty: true } } },
+    });
+    for (const order of affected) {
+      for (const it of order.items) {
+        if (!it.productId) continue;
+        await tx.product.update({
+          where: { id: it.productId },
+          data: goingToCancelled
+            ? { stock: { increment: it.qty } }
+            : { stock: { decrement: it.qty } },
+        });
       }
     }
     const result = await tx.order.updateMany({

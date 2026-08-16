@@ -236,7 +236,7 @@ export function CategoriesTable({
                       {isOpen && kids.length > 0 && (
                         <ChildrenPanel
                           parentName={top.name}
-                          children={kids}
+                          subcategories={kids}
                           onDelete={(c) => setToDelete(c)}
                           deleting={pending}
                         />
@@ -261,6 +261,19 @@ export function CategoriesTable({
                   ⚠ יש {toDelete._count.products} מוצרים בקטגוריה. צריך להעבירם או למחוק אותם קודם.
                 </span>
               )}
+              {/* Deleting a parent cascades to its subcategories. Say so
+                  before the click, not after. */}
+              {toDelete &&
+                (childrenByParent.get(toDelete.id)?.length ?? 0) > 0 && (
+                  <span className="block mt-2 text-destructive">
+                    ⚠ יימחקו גם {childrenByParent.get(toDelete.id)!.length} תתי
+                    הקטגוריות שלה:{" "}
+                    {childrenByParent
+                      .get(toDelete.id)!
+                      .map((c) => c.name)
+                      .join(", ")}
+                  </span>
+                )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -369,12 +382,12 @@ function TopLevelRow({
  */
 function ChildrenPanel({
   parentName,
-  children,
+  subcategories,
   onDelete,
   deleting,
 }: {
   parentName: string;
-  children: CategoryRowWithAggregate[];
+  subcategories: CategoryRowWithAggregate[];
   onDelete: (c: CategoryRowWithAggregate) => void;
   deleting: boolean;
 }) {
@@ -388,11 +401,11 @@ function ChildrenPanel({
             <span aria-hidden>↳</span>
             תתי-קטגוריות של "{parentName}"
             <span className="text-[10px] text-muted-foreground/70 normal-case tracking-normal">
-              ({children.length})
+              ({subcategories.length})
             </span>
           </div>
           <ul className="list-none space-y-1.5 border-s-2 border-brand-accent/30 ps-3">
-            {children.map((sub) => (
+            {subcategories.map((sub) => (
               <li
                 key={sub.id}
                 className="flex items-center gap-3 px-3 py-2 bg-card border border-border rounded-md group hover:border-brand-accent/40 transition-colors"

@@ -6,6 +6,7 @@ import type { Prisma } from "@prisma/client";
 import type { ProductFormState } from "@/lib/admin/products-actions";
 import { cn } from "@/lib/utils";
 import { hebrewToSlug } from "@/lib/hebrew-slug";
+import { displaySku } from "@/lib/sku";
 import { ImageUploadField } from "@/components/admin/image-upload-field";
 import { MultiImageField } from "@/components/admin/multi-image-field";
 import { AiDescriptionTextarea } from "@/components/admin/ai-description-textarea";
@@ -59,8 +60,11 @@ export function ProductForm({
   //                        reveals the input for that single product.
   // For an existing product that already has a SKU when the global
   // setting is OFF, we start opted-in so the field stays visible.
-  const [optedIn, setOptedIn] = useState(Boolean(product?.sku));
-  const [sku, setSku] = useState(product?.sku ?? "");
+  // displaySku() hides internal `__auto-*` placeholders (minted for
+  // SKU-less products to satisfy the unique index) so the merchant sees
+  // an empty field rather than a machine-generated string.
+  const [optedIn, setOptedIn] = useState(Boolean(displaySku(product?.sku)));
+  const [sku, setSku] = useState(displaySku(product?.sku));
   const showSkuInput = settings.skuEnabled || optedIn;
 
   // Category picker — same 2-level pattern as before

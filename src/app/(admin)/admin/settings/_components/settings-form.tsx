@@ -30,7 +30,10 @@ export function SettingsForm({ initial }: { initial: EditableSettings }) {
     "products.skuEnabled": initial.products.skuEnabled ? "true" : "false",
   });
   const [pending, startTransition] = useTransition();
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  // A boolean cleared by a timer, not a timestamp compared against
+  // Date.now() during render: nothing re-renders when the 3s elapse,
+  // so the old version left the "saved" badge on screen indefinitely.
+  const [justSaved, setJustSaved] = useState(false);
 
   const set = (key: string) => (v: string) =>
     setValues((prev) => ({ ...prev, [key]: v }));
@@ -41,14 +44,14 @@ export function SettingsForm({ initial }: { initial: EditableSettings }) {
       const result = await updateSiteSettings(values);
       if (result.ok) {
         toast.success("ההגדרות נשמרו · החנות תתעדכן תוך כמה שניות");
-        setSavedAt(Date.now());
+        setJustSaved(true);
+        window.setTimeout(() => setJustSaved(false), 3000);
       } else {
         toast.error(result.error ?? "שגיאה בשמירה");
       }
     });
   }
 
-  const justSaved = savedAt && Date.now() - savedAt < 3000;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">

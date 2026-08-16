@@ -12,7 +12,10 @@ export function CategoryGrid({ products }: { products: Product[] }) {
 
   const filtered = useMemo(() => {
     let list = products;
-    if (onlySale) list = list.filter((p) => p.originalPrice != null);
+    if (onlySale)
+      list = list.filter(
+        (p) => p.originalPrice != null && p.originalPrice > p.price,
+      );
     switch (sort) {
       case "price-asc":
         return [...list].sort((a, b) => a.price - b.price);

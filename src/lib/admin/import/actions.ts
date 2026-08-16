@@ -6,6 +6,7 @@ import { put } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
 import { isAdmin } from "@/lib/session";
 import { slugify } from "./utils";
+import { uniqueProductSlug } from "../unique-slug";
 import type { ImportResult } from "./types";
 
 async function assertAdmin() {
@@ -129,19 +130,23 @@ export async function importProductBatch(input: unknown): Promise<ImportBatchRes
   let skipped = 0;
   const errors: ImportBatchResult["errors"] = [];
 
-  // Process products in parallel within the batch
-  await Promise.all(
-    products.map(async (p) => {
+  // Sequential, NOT Promise.all: uniqueProductSlug() below does a
+  // check-then-insert, so running rows in parallel lets two rows with
+  // the same product name both see the slug as free and collide on the
+  // unique index. One import batch is at most 50 rows, so the cost of
+  // going one at a time is negligible.
+  for (const p of products) {
+    {
       if (existingSkus.has(p.sku)) {
         skipped++;
-        return;
+        continue;
       }
 
       // Resolve / download primary image
       let mainImage = p.image || fallbackImage || "";
       if (!mainImage) {
         errors.push({ sku: p.sku, reason: "אין תמונה ולא הוגדרה תמונת ברירת מחדל" });
-        return;
+        continue;
       }
       if (downloadImages) {
         mainImage = await downloadToBlob(mainImage, `${p.sku}-main`);
@@ -155,10 +160,13 @@ export async function importProductBatch(input: unknown): Promise<ImportBatchRes
         );
       }
 
-      // Slug: provided → nameEn → SKU
-      let slug = p.slug?.trim() || slugify(p.nameEn ?? "") || slugify(p.sku);
-      const slugExists = await prisma.product.findUnique({ where: { slug } });
-      if (slugExists) slug = `${slug}-${p.sku.toLowerCase()}`;
+      // Slug: provided → nameEn → SKU, then de-duplicated with the same
+      // -2 / -3 suffixing the admin form uses, so a CSV with repeated
+      // product names imports cleanly instead of failing on the unique
+      // constraint.
+      const desiredSlug =
+        p.slug?.trim() || slugify(p.nameEn ?? "") || slugify(p.sku);
+      const slug = await uniqueProductSlug(desiredSlug, null);
 
       try {
         await prisma.product.create({
@@ -183,13 +191,15 @@ export async function importProductBatch(input: unknown): Promise<ImportBatchRes
         });
         created++;
       } catch (err) {
+        // Never surface a raw Prisma constraint message to the merchant.
+        console.error("[import] row failed:", p.sku, err);
         errors.push({
           sku: p.sku,
-          reason: err instanceof Error ? err.message : "שגיאה לא ידועה",
+          reason: "שמירת המוצר נכשלה. בדקו שהמק״ט והשם ייחודיים.",
         });
       }
-    }),
-  );
+    }
+  }
 
   return { processed: products.length, created, skipped, errors };
 }

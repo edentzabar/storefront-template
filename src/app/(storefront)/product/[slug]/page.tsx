@@ -72,7 +72,9 @@ export default async function ProductPage({ params }: Params) {
     "@type": "Product",
     name: product.name,
     description: product.description,
-    sku: product.sku,
+    // Omit the key entirely when the product has no SKU — an empty
+    // string is invalid structured data and Google flags it.
+    ...(product.sku ? { sku: product.sku } : {}),
     image: `${siteConfig.url}${product.image}`,
     category: category.name,
     brand: { "@type": "Brand", name: siteConfig.name },

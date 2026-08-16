@@ -40,4 +40,7 @@ export type CartItem = {
   image: string;
   size: string | null;
   qty: number;
+  /** Stock at the time the item was added, used to cap the qty stepper.
+   *  Optional so carts persisted before this field still work. */
+  maxQty?: number;
 };

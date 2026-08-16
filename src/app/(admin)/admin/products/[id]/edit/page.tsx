@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site-settings";
+import { displaySku } from "@/lib/sku";
 import { AdminPageHeader } from "../../../_components/admin-page-header";
 import { ProductForm, type CategoryTreeForPicker } from "../../_components/product-form";
 import { updateProduct } from "@/lib/admin/products-actions";
@@ -48,7 +49,7 @@ export default async function EditProductPage({ params }: Params) {
     <div className="p-8">
       <AdminPageHeader
         title={`עריכת: ${product.name}`}
-        subtitle={product.sku ? `מק"ט: ${product.sku}` : undefined}
+        subtitle={displaySku(product.sku) ? `מק"ט: ${displaySku(product.sku)}` : undefined}
       />
       <ProductForm
         categories={categories}

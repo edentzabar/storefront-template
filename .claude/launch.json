@@ -3,8 +3,11 @@
   "configurations": [
     {
       "name": "template-dev",
-      "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev"],
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "next",
+        "dev"
+      ],
       "port": 3000
     }
   ]

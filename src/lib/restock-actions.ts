@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { siteConfig } from "@/lib/site-config";
 import { brandPalette } from "@/lib/brand";
 import { rateLimit, getClientIp, POLICIES } from "@/lib/rate-limit";
+import { sendEmail, isEmailConfigured } from "@/lib/email/client";
 
 /**
  * Restock waitlist — visitors signal "email me when this is back" on
@@ -86,9 +87,9 @@ export async function joinRestockWaitlist(
 /**
  * Send notifications for one product that just returned to stock.
  * Called from updateProduct / bulk stock actions whenever a product's
- * stock transitions from 0 → >0. Gracefully no-ops if Resend is not
+ * stock transitions from 0 → >0. Gracefully no-ops when email isn't
  * configured (RESEND_API_KEY missing) — entries stay un-notified and
- * can be re-sent later once email is wired up.
+ * are re-sent the next time the product restocks.
  */
 export async function notifyRestockWaitlist(productId: string): Promise<{
   ok: boolean;
@@ -104,9 +105,9 @@ export async function notifyRestockWaitlist(productId: string): Promise<{
     return { ok: true, sent: 0, skipped: false };
   }
 
-  // No Resend configured → silently leave entries pending. They'll
-  // ship the next time the product restocks AND email is wired up.
-  if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM) {
+  // No email provider configured → silently leave entries pending.
+  // They'll ship the next time the product restocks AND email is wired.
+  if (!isEmailConfigured()) {
     return { ok: true, sent: 0, skipped: true };
   }
 
@@ -118,18 +119,13 @@ export async function notifyRestockWaitlist(productId: string): Promise<{
     return { ok: false, sent: 0, skipped: false };
   }
 
-  // Lazy import — keeps Resend out of the bundle until actually used
-  const { Resend } = await import("resend");
-  const resend = new Resend(process.env.RESEND_API_KEY);
-
   const productUrl = `${siteConfig.url}/product/${product.slug}`;
   const subject = `${product.name} חזר למלאי! 🎉`;
 
   let sentCount = 0;
   for (const row of pending) {
     try {
-      await resend.emails.send({
-        from: process.env.RESEND_FROM!,
+      await sendEmail({
         to: row.email,
         subject,
         html: restockEmailHtml({

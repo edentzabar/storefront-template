@@ -38,7 +38,10 @@ export function AiSettingsForm({
     "chatbot.position": initial.chatbot.position,
   });
   const [pending, startTransition] = useTransition();
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  // A boolean cleared by a timer, not a timestamp compared against
+  // Date.now() during render: nothing re-renders when the 3s elapse,
+  // so the old version left the "saved" badge on screen indefinitely.
+  const [justSaved, setJustSaved] = useState(false);
 
   const set = (key: keyof typeof values) => (v: string) =>
     setValues((prev) => ({ ...prev, [key]: v }));
@@ -55,7 +58,8 @@ export function AiSettingsForm({
       const result = await updateSiteSettings(payload);
       if (result.ok) {
         toast.success("ההגדרות נשמרו");
-        setSavedAt(Date.now());
+        setJustSaved(true);
+        window.setTimeout(() => setJustSaved(false), 3000);
         // Wipe the new-key input from memory after save.
         setValues((prev) => ({ ...prev, "ai.apiKey": "" }));
       } else {
@@ -64,7 +68,6 @@ export function AiSettingsForm({
     });
   }
 
-  const justSaved = savedAt && Date.now() - savedAt < 3000;
   const aiOn = values["ai.enabled"] === "true";
 
   return (

@@ -36,8 +36,13 @@ export const useCart = create<CartState>()(
         const key = makeKey(product.id, size);
         const items = [...get().items];
         const existing = items.find((i) => i.key === key);
+        // Cap at what's actually in stock. placeOrder re-checks against the
+        // DB, but letting someone stack 20 of a 3-stock item and only find
+        // out at the payment step is a miserable way to learn it.
+        const cap = product.stock > 0 ? product.stock : 0;
         if (existing) {
-          existing.qty += qty;
+          existing.qty = Math.min(existing.qty + qty, cap);
+          existing.maxQty = cap;
         } else {
           items.push({
             key,
@@ -47,7 +52,8 @@ export const useCart = create<CartState>()(
             price: product.price,
             image: product.image,
             size: size ?? null,
-            qty,
+            qty: Math.min(qty, cap),
+            maxQty: cap,
           });
         }
         set({ items });
@@ -59,7 +65,11 @@ export const useCart = create<CartState>()(
           return;
         }
         set({
-          items: get().items.map((i) => (i.key === key ? { ...i, qty } : i)),
+          items: get().items.map((i) =>
+            i.key === key
+              ? { ...i, qty: i.maxQty ? Math.min(qty, i.maxQty) : qty }
+              : i,
+          ),
         });
       },
       changeQty: (key, delta) => {

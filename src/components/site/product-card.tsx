@@ -8,7 +8,8 @@ import { AddToCartButton } from "./add-to-cart-button";
 type Props = { product: Product };
 
 export function ProductCard({ product }: Props) {
-  const onSale = product.originalPrice != null;
+  const onSale =
+    product.originalPrice != null && product.originalPrice > product.price;
   const outOfStock = product.stock <= 0;
   return (
     <div

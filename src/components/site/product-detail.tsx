@@ -26,7 +26,10 @@ export function ProductDetail({ product, category }: Props) {
   const [mainImage, setMainImage] = useState(product.image);
   const { freeShippingMin, warranty, returnDays } = useShopSettings();
 
-  const onSale = product.originalPrice != null;
+  // Require a real markdown: originalPrice == price would render a
+  // "0%-" badge and a struck-through line at the same price.
+  const onSale =
+    product.originalPrice != null && product.originalPrice > product.price;
   const discount = onSale
     ? Math.round(((product.originalPrice! - product.price) / product.originalPrice!) * 100)
     : 0;

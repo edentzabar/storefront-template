@@ -33,6 +33,18 @@ const MAX_BULK = 500;
 
 const idsSchema = z.array(z.string().min(1)).min(1).max(MAX_BULK);
 
+/** Turn a failed ids parse into something the merchant can act on. */
+function bulkIdsError(ids: unknown): string {
+  if (Array.isArray(ids) && ids.length > MAX_BULK) {
+    return `אפשר לבצע פעולה על עד ${MAX_BULK} מוצרים בבת אחת. בחרת ${ids.length}.`;
+  }
+  if (Array.isArray(ids) && ids.length === 0) {
+    return "לא נבחרו מוצרים";
+  }
+  return "בחירת המוצרים לא תקינה";
+}
+
+
 /** ──────── Price ──────── */
 
 const priceModeSchema = z.union([
@@ -48,7 +60,7 @@ export async function bulkUpdatePrice(
 ): Promise<BulkResult> {
   await assertAdmin();
   const parsedIds = idsSchema.safeParse(ids);
-  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: "ids לא חוקיים" };
+  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: bulkIdsError(ids) };
   const parsedOp = priceModeSchema.safeParse(op);
   if (!parsedOp.success) return { ok: false, updatedCount: 0, error: "פעולה לא חוקית" };
 
@@ -87,7 +99,9 @@ export async function bulkUpdatePrice(
       products.map((p) =>
         prisma.product.update({
           where: { id: p.id },
-          data: { price: Math.round(p.price * factor) },
+          // Never let a percentage discount round a cheap product down
+          // to ₪0 — that would put it on sale for free.
+          data: { price: Math.max(1, Math.round(p.price * factor)) },
         }),
       ),
     );
@@ -117,7 +131,7 @@ export async function bulkUpdateStock(
 ): Promise<BulkResult> {
   await assertAdmin();
   const parsedIds = idsSchema.safeParse(ids);
-  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: "ids לא חוקיים" };
+  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: bulkIdsError(ids) };
   const parsedOp = stockModeSchema.safeParse(op);
   if (!parsedOp.success) return { ok: false, updatedCount: 0, error: "פעולה לא חוקית" };
 
@@ -169,7 +183,7 @@ export async function bulkUpdateStock(
 export async function bulkSetActive(ids: string[], isActive: boolean): Promise<BulkResult> {
   await assertAdmin();
   const parsedIds = idsSchema.safeParse(ids);
-  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: "ids לא חוקיים" };
+  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: bulkIdsError(ids) };
   try {
     const r = await prisma.product.updateMany({
       where: { id: { in: parsedIds.data } },
@@ -190,7 +204,7 @@ export async function bulkSetActive(ids: string[], isActive: boolean): Promise<B
 export async function bulkSetFeatured(ids: string[], isFeatured: boolean): Promise<BulkResult> {
   await assertAdmin();
   const parsedIds = idsSchema.safeParse(ids);
-  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: "ids לא חוקיים" };
+  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: bulkIdsError(ids) };
   try {
     const r = await prisma.product.updateMany({
       where: { id: { in: parsedIds.data } },
@@ -216,7 +230,7 @@ export async function bulkMoveToCategory(
 ): Promise<BulkResult> {
   await assertAdmin();
   const parsedIds = idsSchema.safeParse(ids);
-  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: "ids לא חוקיים" };
+  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: bulkIdsError(ids) };
   if (!categoryId) return { ok: false, updatedCount: 0, error: "קטגוריה חובה" };
   try {
     // Verify the target category exists (otherwise FK violation message
@@ -248,7 +262,7 @@ export async function bulkMoveToCategory(
 export async function bulkDelete(ids: string[]): Promise<BulkResult> {
   await assertAdmin();
   const parsedIds = idsSchema.safeParse(ids);
-  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: "ids לא חוקיים" };
+  if (!parsedIds.success) return { ok: false, updatedCount: 0, error: bulkIdsError(ids) };
   try {
     // OrderItem.productId is nullable + SetNull, so deleting a product
     // doesn't break order history. Each OrderItem already snapshots

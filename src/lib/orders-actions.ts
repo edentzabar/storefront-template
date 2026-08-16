@@ -155,7 +155,24 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     select: { id: true, name: true, image: true, price: true, stock: true },
   });
   if (dbProducts.length !== ids.length) {
-    return { ok: false, error: "אחד המוצרים בעגלה אינו זמין" };
+    // Name the offenders. A bare "one of the products is unavailable"
+    // leaves the shopper stuck: they can't tell what to remove, so they
+    // just abandon the cart. Look the missing ids up without the
+    // isActive filter, since deactivated is the common case.
+    const foundIds = new Set(dbProducts.map((p) => p.id));
+    const missingIds = ids.filter((id) => !foundIds.has(id));
+    const missing = await prisma.product.findMany({
+      where: { id: { in: missingIds } },
+      select: { name: true },
+    });
+    const names = missing.map((p) => p.name).filter(Boolean);
+    return {
+      ok: false,
+      error:
+        names.length > 0
+          ? `${names.join(", ")} כבר לא זמין למכירה. הסירו אותו מהעגלה כדי להמשיך.`
+          : "אחד המוצרים בעגלה כבר לא זמין. הסירו אותו מהעגלה כדי להמשיך.",
+    };
   }
   const byId = new Map(dbProducts.map((p) => [p.id, p]));
 
