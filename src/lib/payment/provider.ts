@@ -79,7 +79,14 @@ export interface PaymentProvider {
 /**
  * Pick a provider based on env. In production, the mock provider is
  * REJECTED — better to break the boot than to silently let a mock
- * charge ride. To switch to CardCom, set:
+ * charge ride.
+ *
+ * ⚠️  Setting PAYMENT_PROVIDER=cardcom is NOT enough to go live. The
+ * checkout still settles inline (mock-style); placeOrder refuses every
+ * checkout for a real provider until the redirect flow is built:
+ * pending order → hosted page → server-side verification on return
+ * (success AND failure URLs) → IndicatorUrl webhook → daily
+ * reconciliation. Only then set:
  *   PAYMENT_PROVIDER=cardcom
  *   CARDCOM_TERMINAL_NUMBER=...
  *   CARDCOM_API_USER=...

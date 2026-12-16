@@ -14,12 +14,10 @@ import { getCurrentUser } from "@/lib/session";
 import { siteConfig } from "@/lib/site-config";
 import { getSiteSettings } from "@/lib/site-settings";
 import { processPayment } from "@/lib/payment/mock-payment";
-// SECURITY: Used as a startup guard — selectProvider() throws in
-// production when PAYMENT_PROVIDER=mock, so importing it here means
-// the placeOrder action will fail loudly if a prod deployment ever
-// runs without a real PSP configured. Keep the import even though
-// we use processPayment for the actual call until the redirect
-// flow is wired.
+// SECURITY: selectProvider() throws in production when
+// PAYMENT_PROVIDER=mock, and placeOrder refuses any non-mock provider
+// until the hosted-page redirect flow is built. Between them, no
+// configuration can complete a checkout without a real verified charge.
 import { selectProvider } from "@/lib/payment/provider";
 import { validateCoupon, computeDiscount } from "@/lib/coupons";
 import { sendEmail } from "@/lib/email/client";
@@ -283,7 +281,22 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   // inside the success callback (after provider.complete succeeds).
   // Otherwise a payment captured without the order persisted = manual
   // refund. The current inline mock flow is fine for local/test only.
-  await selectProvider();
+  const provider = await selectProvider();
+  // SECURITY: the hosted-page flow (start → redirect → verified callback →
+  // webhook) is not built in this codebase yet. Only the mock settles
+  // inline. Without this guard, setting PAYMENT_PROVIDER=cardcom — which
+  // the setup notes tell you to do — would still run the inline mock
+  // below, approve every checkout, and record orders as paid with no
+  // money taken. Refuse instead, until a real flow replaces this block.
+  if (provider.name !== "mock") {
+    console.error(
+      `[placeOrder] PAYMENT_PROVIDER=${provider.name} but the redirect flow is not wired; refusing checkout.`,
+    );
+    return {
+      ok: false,
+      error: "התשלום באתר עדיין לא חובר לחברת הסליקה. אנא צרו קשר להשלמת ההזמנה.",
+    };
+  }
   const paymentResult = await processPayment({
     method: payment.method,
     amount: total,
