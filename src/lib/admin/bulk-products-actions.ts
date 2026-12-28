@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isAdmin } from "@/lib/session";
@@ -73,7 +74,7 @@ export async function bulkUpdatePrice(
         data: { price: parsedOp.data.value },
       });
       revalidatePath("/admin/products");
-      revalidatePath("/shop");
+      revalidateStorefront();
       return { ok: true, updatedCount: r.count };
     }
     if (parsedOp.data.mode === "set-original") {
@@ -82,7 +83,7 @@ export async function bulkUpdatePrice(
         data: { originalPrice: parsedOp.data.value },
       });
       revalidatePath("/admin/products");
-      revalidatePath("/shop");
+      revalidateStorefront();
       return { ok: true, updatedCount: r.count };
     }
 
@@ -106,7 +107,7 @@ export async function bulkUpdatePrice(
       ),
     );
     revalidatePath("/admin/products");
-    revalidatePath("/shop");
+    revalidateStorefront();
     return { ok: true, updatedCount: products.length };
   } catch (err) {
     return {
@@ -142,6 +143,7 @@ export async function bulkUpdateStock(
         data: { stock: parsedOp.data.value },
       });
       revalidatePath("/admin/products");
+      revalidateStorefront();
       return { ok: true, updatedCount: r.count };
     }
 
@@ -152,6 +154,7 @@ export async function bulkUpdateStock(
         data: { stock: { increment: parsedOp.data.value } },
       });
       revalidatePath("/admin/products");
+      revalidateStorefront();
       return { ok: true, updatedCount: r.count };
     }
     // decrease — clamp at 0 per-product to avoid negative stock
@@ -168,6 +171,7 @@ export async function bulkUpdateStock(
       ),
     );
     revalidatePath("/admin/products");
+    revalidateStorefront();
     return { ok: true, updatedCount: products.length };
   } catch (err) {
     return {
@@ -190,7 +194,7 @@ export async function bulkSetActive(ids: string[], isActive: boolean): Promise<B
       data: { isActive },
     });
     revalidatePath("/admin/products");
-    revalidatePath("/shop");
+    revalidateStorefront();
     return { ok: true, updatedCount: r.count };
   } catch (err) {
     return {
@@ -211,7 +215,7 @@ export async function bulkSetFeatured(ids: string[], isFeatured: boolean): Promi
       data: { isFeatured },
     });
     revalidatePath("/admin/products");
-    revalidatePath("/");
+    revalidateStorefront();
     return { ok: true, updatedCount: r.count };
   } catch (err) {
     return {
@@ -246,7 +250,7 @@ export async function bulkMoveToCategory(
       data: { categoryId },
     });
     revalidatePath("/admin/products");
-    revalidatePath("/shop");
+    revalidateStorefront();
     return { ok: true, updatedCount: r.count };
   } catch (err) {
     return {
@@ -272,7 +276,7 @@ export async function bulkDelete(ids: string[]): Promise<BulkResult> {
       where: { id: { in: parsedIds.data } },
     });
     revalidatePath("/admin/products");
-    revalidatePath("/shop");
+    revalidateStorefront();
     return { ok: true, updatedCount: r.count };
   } catch (err) {
     return {

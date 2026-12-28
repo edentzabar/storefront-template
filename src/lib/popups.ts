@@ -21,7 +21,10 @@ export type ActivePopup = Pick<
   | "pageTarget"
 >;
 
-/** Fetch active popups, respecting the optional start/end window. Cached short. */
+/** Fetch active popups, respecting the optional start/end window. Cached
+ *  for 15 minutes, which also caps the age of storefront pages (the layout
+ *  reads this): a scheduled start/end can be up to that late. Edits in the
+ *  admin apply at once. */
 export const getActivePopups = unstable_cache(
   async (): Promise<ActivePopup[]> => {
     const now = new Date();
@@ -53,5 +56,5 @@ export const getActivePopups = unstable_cache(
     return rows;
   },
   ["active-popups"],
-  { revalidate: 60, tags: ["popups"] },
+  { revalidate: 900, tags: ["popups"] },
 );

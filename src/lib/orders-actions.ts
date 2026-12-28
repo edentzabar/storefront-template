@@ -3,6 +3,7 @@
 import { after } from "next/server";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import {
   OrderStatus,
@@ -408,6 +409,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
 
   revalidatePath("/admin/orders");
   revalidatePath("/account");
+  // The order took stock: refresh the cached pages so "אזל המלאי" shows at once.
+  revalidateStorefront();
 
   // ---------- Mark any abandoned cart for this email as recovered ----------
   after(async () => {

@@ -189,7 +189,7 @@ export const getSiteSettings = unstable_cache(
     return settings;
   },
   ["site-settings"],
-  { revalidate: 300, tags: [SETTINGS_TAG] },
+  { revalidate: 3600, tags: [SETTINGS_TAG] },
 );
 
 export { SETTINGS_TAG };

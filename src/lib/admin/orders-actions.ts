@@ -2,6 +2,7 @@
 
 import { after } from "next/server";
 import { revalidatePath, updateTag } from "next/cache";
+import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -98,7 +99,7 @@ export async function updateOrderStatus(orderId: string, status: string) {
   });
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
-  revalidatePath("/shop");
+  revalidateStorefront();
   invalidateOrderCaches();
   notifyStatusChange(orderId, parsed.data);
   return { ok: true };
@@ -193,7 +194,7 @@ export async function bulkUpdateOrderStatus(orderIds: string[], status: string) 
   });
 
   revalidatePath("/admin/orders");
-  revalidatePath("/shop");
+  revalidateStorefront();
   invalidateOrderCaches();
   for (const id of idsParse.data) {
     notifyStatusChange(id, statusParse.data);

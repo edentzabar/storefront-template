@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -148,6 +149,7 @@ export async function createProduct(_: ProductFormState, formData: FormData): Pr
     return { ok: false, error: err instanceof Error ? err.message : "שגיאה ביצירה" };
   }
   revalidatePath("/admin/products");
+  revalidateStorefront();
   redirect("/admin/products");
 }
 
@@ -175,15 +177,11 @@ export async function updateProduct(
   });
   const wasOutOfStock = (previous?.stock ?? 0) === 0;
   const willBeInStock = parsed.data.stock > 0;
-  // The slug actually written may differ from the requested one if it
-  // collided, and revalidatePath needs the real one to clear the right page.
-  let savedSlug = parsed.data.slug;
   try {
     // Dedupe against OTHER products — excludeId keeps this row from
     // counting as a collision, so re-saving without a rename is a no-op.
     await retryOnUniqueViolation(async () => {
       const slug = await uniqueProductSlug(parsed.data.slug, productId);
-      savedSlug = slug;
       const sku = await uniqueProductSku(parsed.data.sku, productId);
       await prisma.product.update({
         where: { id: productId },
@@ -221,21 +219,7 @@ export async function updateProduct(
     notifyRestockWaitlist(productId).catch(() => {});
   }
   revalidatePath("/admin/products");
-  revalidatePath(`/product/${savedSlug}`);
-  // Storefront listings need refreshing too — homepage featured strip,
-  // shop grid, search, wishlist, and the product's category page all
-  // render this product. Without these, the "אזל המלאי" badge won't
-  // appear until ISR happens to revalidate the page on its own.
-  revalidatePath("/");
-  revalidatePath("/shop");
-  revalidatePath("/search");
-  revalidatePath("/wishlist");
-  // Best-effort category revalidate — we have categoryId, need the slug
-  const cat = await prisma.category.findUnique({
-    where: { id: parsed.data.categoryId },
-    select: { slug: true },
-  });
-  if (cat) revalidatePath(`/category/${cat.slug}`);
+  revalidateStorefront();
   redirect("/admin/products");
 }
 
@@ -252,7 +236,7 @@ export async function deleteProduct(productId: string) {
     return { ok: false, error: err instanceof Error ? err.message : "שגיאה במחיקה" };
   }
   revalidatePath("/admin/products");
-  revalidatePath("/shop");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -260,10 +244,12 @@ export async function toggleProductActive(productId: string, isActive: boolean) 
   await assertAdmin();
   await prisma.product.update({ where: { id: productId }, data: { isActive } });
   revalidatePath("/admin/products");
+  revalidateStorefront();
 }
 
 export async function toggleProductFeatured(productId: string, isFeatured: boolean) {
   await assertAdmin();
   await prisma.product.update({ where: { id: productId }, data: { isFeatured } });
   revalidatePath("/admin/products");
+  revalidateStorefront();
 }

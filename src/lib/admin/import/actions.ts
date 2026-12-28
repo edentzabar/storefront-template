@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import { put } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
@@ -208,5 +209,6 @@ export async function importProductBatch(input: unknown): Promise<ImportBatchRes
 export async function finalizeImport() {
   await assertAdmin();
   revalidatePath("/admin/products");
+  revalidateStorefront();
   return { ok: true };
 }

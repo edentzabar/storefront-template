@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -164,6 +165,7 @@ export async function createCategory(
     return { ok: false, error: err instanceof Error ? err.message : "שגיאה ביצירה" };
   }
   revalidatePath("/admin/categories");
+  revalidateStorefront();
   redirect("/admin/categories");
 }
 
@@ -302,7 +304,7 @@ export async function updateCategory(
     return { ok: false, error: err instanceof Error ? err.message : "שגיאה בעדכון" };
   }
   revalidatePath("/admin/categories");
-  revalidatePath(`/category/${parsed.data.slug}`);
+  revalidateStorefront();
   redirect("/admin/categories");
 }
 
@@ -354,6 +356,7 @@ export async function reorderTopLevelCategories(orderedIds: string[]): Promise<{
     return { ok: false, error: err instanceof Error ? err.message : "שגיאה בעדכון סדר" };
   }
   revalidatePath("/admin/categories");
+  revalidateStorefront();
   return { ok: true };
 }
 
@@ -386,5 +389,6 @@ export async function deleteCategory(categoryId: string) {
     return { ok: false, error: err instanceof Error ? err.message : "שגיאה במחיקה" };
   }
   revalidatePath("/admin/categories");
+  revalidateStorefront();
   return { ok: true };
 }

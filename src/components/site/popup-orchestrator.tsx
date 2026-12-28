@@ -6,11 +6,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { X, Tag, Copy, Check } from "lucide-react";
 import type { ActivePopup } from "@/lib/popups";
+import { authClient } from "@/lib/auth-client";
 
 type Props = {
   popups: ActivePopup[];
-  /** Whether the visitor is currently signed in. Passed from the server. */
-  isAuthenticated: boolean;
 };
 
 const STORAGE_PREFIX = "app.popup.seen.";
@@ -68,14 +67,40 @@ function track(id: string, event: "impression" | "click" | "close") {
   }
 }
 
-export function PopupOrchestrator({ popups, isAuthenticated }: Props) {
+/**
+ * Whether the visitor is signed in; null while unknown. Asked from the browser
+ * so pages stay cacheable, and only when a popup actually targets guests or
+ * members. Asked again on entering or leaving the account area, where signing
+ * in and out happens.
+ */
+function useIsAuthenticated(needed: boolean, pathname: string): boolean | null {
+  const inAccount = pathname.startsWith("/account");
+  const [value, setValue] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!needed) return;
+    let live = true;
+    authClient
+      .getSession()
+      .then((r) => live && setValue(Boolean(r.data?.user)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [needed, inAccount]);
+  return value;
+}
+
+export function PopupOrchestrator({ popups }: Props) {
   const pathname = usePathname();
+  const needsAuth = popups.some((p) => p.audience === "guest" || p.audience === "registered");
+  const isAuthenticated = useIsAuthenticated(needsAuth, pathname);
   const [activePopup, setActivePopup] = useState<ActivePopup | null>(null);
   const [closing, setClosing] = useState(false);
   const armed = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (popups.length === 0) return;
+    if (needsAuth && isAuthenticated === null) return;
 
     const pageType = pageTypeForPath(pathname);
 
@@ -133,7 +158,7 @@ export function PopupOrchestrator({ popups, isAuthenticated }: Props) {
     }
 
     return cleanup;
-  }, [popups, pathname, isAuthenticated]);
+  }, [popups, pathname, needsAuth, isAuthenticated]);
 
   // ESC to close
   useEffect(() => {

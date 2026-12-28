@@ -5,18 +5,19 @@ import { KodMaxCredit } from "@/components/site/kodmax-credit";
 import { CookieBanner } from "@/components/site/cookie-banner";
 import { CartDrawer } from "@/components/site/cart-drawer";
 import { PopupOrchestrator } from "@/components/site/popup-orchestrator";
+import { StoreAnalytics } from "@/components/site/store-analytics";
 import { ChatbotWidget } from "@/components/site/chatbot-widget";
 import { ShopSettingsProvider } from "@/components/site/shop-settings-provider";
 import { getActivePopups } from "@/lib/popups";
-import { getCurrentUser } from "@/lib/session";
 import { getSiteSettings } from "@/lib/site-settings";
 
 export default async function StorefrontLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const [popups, user, settings] = await Promise.all([
+  // No session here: reading cookies in the layout made every storefront page
+  // render on the server on every visit. The popups check it in the browser.
+  const [popups, settings] = await Promise.all([
     getActivePopups(),
-    getCurrentUser(),
     getSiteSettings(),
   ]);
 
@@ -35,7 +36,7 @@ export default async function StorefrontLayout({
       <Footer />
       <KodMaxCredit />
       <CartDrawer />
-      <PopupOrchestrator popups={popups} isAuthenticated={Boolean(user)} />
+      <PopupOrchestrator popups={popups} />
       {settings.chatbot.enabled && (
         <ChatbotWidget
           welcomeMessage={settings.chatbot.welcomeMessage}
@@ -45,6 +46,7 @@ export default async function StorefrontLayout({
       {/* Renders only until the visitor makes a consent choice; gated
           via the client-side persisted store. */}
       <CookieBanner />
+      <StoreAnalytics />
     </ShopSettingsProvider>
   );
 }
