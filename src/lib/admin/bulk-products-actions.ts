@@ -1,10 +1,12 @@
 "use server";
 
+import { actionError } from "@/lib/action-errors";
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath } from "next/cache";
 import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 
 /**
  * Bulk operations on products — invoked by the bulk-action toolbar on
@@ -25,7 +27,7 @@ export type BulkResult = {
 };
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("products.write");
 }
 
 /** Hard ceiling — prevents an accidental "select all" on 10k products
@@ -113,7 +115,7 @@ export async function bulkUpdatePrice(
     return {
       ok: false,
       updatedCount: 0,
-      error: err instanceof Error ? err.message : "שגיאה בעדכון",
+      error: actionError(err, "שגיאה בעדכון", "bulk-products-actions"),
     };
   }
 }
@@ -177,7 +179,7 @@ export async function bulkUpdateStock(
     return {
       ok: false,
       updatedCount: 0,
-      error: err instanceof Error ? err.message : "שגיאה בעדכון",
+      error: actionError(err, "שגיאה בעדכון", "bulk-products-actions"),
     };
   }
 }
@@ -200,7 +202,7 @@ export async function bulkSetActive(ids: string[], isActive: boolean): Promise<B
     return {
       ok: false,
       updatedCount: 0,
-      error: err instanceof Error ? err.message : "שגיאה בעדכון",
+      error: actionError(err, "שגיאה בעדכון", "bulk-products-actions"),
     };
   }
 }
@@ -221,7 +223,7 @@ export async function bulkSetFeatured(ids: string[], isFeatured: boolean): Promi
     return {
       ok: false,
       updatedCount: 0,
-      error: err instanceof Error ? err.message : "שגיאה בעדכון",
+      error: actionError(err, "שגיאה בעדכון", "bulk-products-actions"),
     };
   }
 }
@@ -256,7 +258,7 @@ export async function bulkMoveToCategory(
     return {
       ok: false,
       updatedCount: 0,
-      error: err instanceof Error ? err.message : "שגיאה בעדכון",
+      error: actionError(err, "שגיאה בעדכון", "bulk-products-actions"),
     };
   }
 }
@@ -282,7 +284,7 @@ export async function bulkDelete(ids: string[]): Promise<BulkResult> {
     return {
       ok: false,
       updatedCount: 0,
-      error: err instanceof Error ? err.message : "שגיאה במחיקה",
+      error: actionError(err, "שגיאה במחיקה", "bulk-products-actions"),
     };
   }
 }

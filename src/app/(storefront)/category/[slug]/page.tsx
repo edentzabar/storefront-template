@@ -9,6 +9,7 @@ import {
 import { siteConfig } from "@/lib/site-config";
 import { Breadcrumbs } from "@/components/site/breadcrumbs";
 import { CategoryGrid } from "./category-grid";
+import { JsonLd } from "@/components/json-ld";
 
 export async function generateStaticParams() {
   const slugs = await getAllCategorySlugs();
@@ -72,10 +73,7 @@ export default async function CategoryPage({ params }: Params) {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify([itemListJsonLd, breadcrumbJsonLd]) }}
-      />
+      <JsonLd data={[itemListJsonLd, breadcrumbJsonLd]} />
       <Breadcrumbs items={[{ label: "בית", href: "/" }, { label: category.name }]} />
 
       <header className="relative min-h-[320px] text-white text-center bg-brand-primary py-12 lg:py-20 px-6 lg:px-10 flex items-center justify-center overflow-hidden">

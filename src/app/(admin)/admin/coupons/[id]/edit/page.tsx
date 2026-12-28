@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 type Params = { params: Promise<{ id: string }> };
 
 export default async function EditCouponPage({ params }: Params) {
+  await requirePagePermission("coupons.write", "/admin/coupons/[id]/edit");
   const { id } = await params;
   const coupon = await prisma.coupon.findUnique({ where: { id } });
   if (!coupon) notFound();

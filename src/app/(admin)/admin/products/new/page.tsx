@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { getSiteSettings } from "@/lib/site-settings";
@@ -28,6 +29,7 @@ async function loadCategoryTree(): Promise<CategoryTreeForPicker> {
 }
 
 export default async function NewProductPage() {
+  await requirePagePermission("products.write", "/admin/products/new");
   const [categories, settings] = await Promise.all([
     loadCategoryTree(),
     getSiteSettings(),

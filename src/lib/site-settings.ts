@@ -32,6 +32,8 @@ export type EditableSettings = {
   };
   shop: {
     freeShippingMin: number;
+    /** Standard delivery fee below the free-shipping threshold. */
+    shippingFee: number;
     warranty: string;
     maxInstallments: number;
     returnDays: number;
@@ -50,16 +52,15 @@ export type EditableSettings = {
   /**
    * AI provider configuration. Drives every AI-powered feature on the
    * site (description generator, chatbot, future modules). Empty
-   * provider / empty apiKey = AI features show as "disabled" in admin
-   * and return stubs to the storefront — no errors, no leaked details.
+   * provider = AI features show as "disabled" in admin.
+   *
+   * SECURITY: the API key is NOT a setting. It is read only from the
+   * server environment (ANTHROPIC_API_KEY etc., see src/lib/ai/provider.ts),
+   * so it never lands in the DB, the audit log, or a client payload.
    */
   ai: {
     enabled: boolean;
-    /** Empty string = pick up from env vars (ANTHROPIC_API_KEY / OPENAI_API_KEY). */
     provider: "" | "anthropic" | "openai" | "google";
-    /** Stored plain in DB — only the admin can read site_setting. For
-     *  prod, prefer setting via env vars and leaving this empty. */
-    apiKey: string;
     /** e.g. "claude-sonnet-4.5", "gpt-5", "gemini-2.5-pro". Empty
      *  string = each provider's recommended default. */
     model: string;
@@ -94,6 +95,7 @@ export const SETTING_KEYS = [
   "contact.intro",
   "contact.hours",
   "shop.freeShippingMin",
+  "shop.shippingFee",
   "shop.warranty",
   "shop.maxInstallments",
   "shop.returnDays",
@@ -108,7 +110,6 @@ export const SETTING_KEYS = [
   "announcement",
   "ai.enabled",
   "ai.provider",
-  "ai.apiKey",
   "ai.model",
   "chatbot.enabled",
   "chatbot.welcomeMessage",
@@ -134,6 +135,7 @@ function defaults(): EditableSettings {
     },
     shop: {
       freeShippingMin: siteConfig.shop.freeShippingMin,
+      shippingFee: siteConfig.shop.shippingFee,
       warranty: siteConfig.shop.warranty,
       maxInstallments: siteConfig.shop.maxInstallments,
       returnDays: siteConfig.shop.returnDays,
@@ -152,7 +154,6 @@ function defaults(): EditableSettings {
     ai: {
       enabled: false,
       provider: "",
-      apiKey: "",
       model: "",
     },
     chatbot: {
@@ -178,17 +179,38 @@ function applyOverride(settings: EditableSettings, key: string, value: unknown) 
   target[parts[parts.length - 1]] = value;
 }
 
+/**
+ * Setting keys that look like credentials. They are never applied to the
+ * settings object (which is passed to client components) and are redacted
+ * before audit logging. Legacy rows such as `ai.apiKey` are ignored.
+ */
+const SECRET_KEY_PATTERN = /(api[-_.]?key|secret|token|password|passwd|credential|private[-_.]?key)/i;
+
+export function isSecretSettingKey(key: string): boolean {
+  return SECRET_KEY_PATTERN.test(key);
+}
+
+/** Copy of `obj` with values of secret-looking keys replaced by a marker. */
+export function redactSecretSettings<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k] = isSecretSettingKey(k) ? "[REDACTED]" : v;
+  }
+  return out as T;
+}
+
 /** Cached settings reader. Invalidated by `site-settings` tag on save. */
 export const getSiteSettings = unstable_cache(
   async (): Promise<EditableSettings> => {
     const settings = defaults();
     const rows = await prisma.siteSetting.findMany();
     for (const r of rows) {
+      if (isSecretSettingKey(r.key)) continue;
       applyOverride(settings, r.key, r.value);
     }
     return settings;
   },
-  ["site-settings"],
+  ["site-settings-v2"], // bump when EditableSettings changes shape, so no stale cached object lacks a field
   { revalidate: 3600, tags: [SETTINGS_TAG] },
 );
 

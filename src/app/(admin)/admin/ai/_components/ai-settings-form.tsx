@@ -21,16 +21,13 @@ export function AiSettingsForm({
   apiKeyConfigured,
 }: {
   initial: EditableSettings;
-  /** True when an AI key is set on the server (DB or env). The actual
-   *  value is never sent to the browser. */
+  /** True when the AI key env var is set on the server. The value
+   *  itself never reaches the browser. */
   apiKeyConfigured: boolean;
 }) {
   const [values, setValues] = useState({
     "ai.enabled": initial.ai.enabled ? "true" : "false",
     "ai.provider": initial.ai.provider,
-    // SECURITY: starts empty. An empty submission is interpreted as
-    // "leave the existing key untouched" by handleSubmit below.
-    "ai.apiKey": "",
     "ai.model": initial.ai.model,
     "chatbot.enabled": initial.chatbot.enabled ? "true" : "false",
     "chatbot.welcomeMessage": initial.chatbot.welcomeMessage,
@@ -49,19 +46,11 @@ export function AiSettingsForm({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
-      // If the user didn't type a new API key, omit the field from the
-      // payload so the server keeps the existing one rather than
-      // overwriting it with an empty string. Saves the merchant from
-      // accidentally erasing the key by re-saving the form.
-      const payload: Record<string, string> = { ...values };
-      if (payload["ai.apiKey"] === "") delete payload["ai.apiKey"];
-      const result = await updateSiteSettings(payload);
+      const result = await updateSiteSettings({ ...values });
       if (result.ok) {
         toast.success("ההגדרות נשמרו");
         setJustSaved(true);
         window.setTimeout(() => setJustSaved(false), 3000);
-        // Wipe the new-key input from memory after save.
-        setValues((prev) => ({ ...prev, "ai.apiKey": "" }));
       } else {
         toast.error(result.error ?? "שגיאה בשמירה");
       }
@@ -119,17 +108,9 @@ export function AiSettingsForm({
                 {apiKeyConfigured ? "✓ מוגדר" : "לא מוגדר"}
               </span>
             </div>
-            <Input
-              type="password"
-              placeholder={apiKeyConfigured ? "הזיני מפתח חדש כדי להחליף" : "הדביקי את המפתח כאן"}
-              value={values["ai.apiKey"]}
-              onChange={(e) => set("ai.apiKey")(e.target.value)}
-              className="mt-2"
-              autoComplete="off"
-            />
             <p className="text-[11px] text-muted-foreground mt-1">
-              ריק = ייקרא ממשתנה הסביבה (ANTHROPIC_API_KEY וכו׳). מומלץ env בפרודקשן.
-              הערך עצמו לא מוצג, להחלפה הקלידי מפתח חדש.
+              המפתח נשמר רק במשתנה הסביבה ANTHROPIC_API_KEY בשרת, ולא דרך המסך הזה.
+              לעדכון המפתח יש לפנות למי שמנהל את השרת.
             </p>
           </div>
         </div>

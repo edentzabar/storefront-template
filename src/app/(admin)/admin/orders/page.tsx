@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -23,6 +24,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<{ status?: string; q?: string; view?: string }>;
 }) {
+  await requirePagePermission("orders.read", "/admin/orders");
   const params = await searchParams;
   const status = ALL_STATUSES.includes(params.status as OrderStatus)
     ? (params.status as OrderStatus)

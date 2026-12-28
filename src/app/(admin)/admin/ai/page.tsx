@@ -1,5 +1,7 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { getSiteSettings } from "@/lib/site-settings";
+import { isAiKeyConfigured } from "@/lib/ai/provider";
 import { AiSettingsForm } from "./_components/ai-settings-form";
 
 export const metadata: Metadata = {
@@ -7,18 +9,12 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminAiPage() {
+  await requirePagePermission("ai.use", "/admin/ai");
   const settings = await getSiteSettings();
 
-  // SECURITY: Never send the actual AI API key to the client. The
-  // form needs to know IF a key exists (so it can show "מוגדר"),
-  // but not what it is. Even leaking it to the admin's browser is
-  // unnecessary risk — XSS / extension / screen-share / shoulder
-  // surfing all become a key leak.
-  const apiKeyConfigured = Boolean(settings.ai.apiKey);
-  const safeSettings = {
-    ...settings,
-    ai: { ...settings.ai, apiKey: "" },
-  };
+  // SECURITY: the AI key lives only in the server env (ANTHROPIC_API_KEY).
+  // The browser only learns whether it is configured.
+  const apiKeyConfigured = await isAiKeyConfigured();
 
   return (
     <div className="max-w-[1100px] mx-auto p-4 md:p-8 space-y-4">
@@ -28,7 +24,7 @@ export default async function AdminAiPage() {
           חיבור ספק AI, יצירת תיאורים אוטומטית מתמונה, והגדרות הצ׳אטבוט שמופיע בחנות.
         </p>
       </header>
-      <AiSettingsForm initial={safeSettings} apiKeyConfigured={apiKeyConfigured} />
+      <AiSettingsForm initial={settings} apiKeyConfigured={apiKeyConfigured} />
     </div>
   );
 }

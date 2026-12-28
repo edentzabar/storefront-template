@@ -7,6 +7,7 @@ import { siteConfig } from "@/lib/site-config";
 import { getSiteSettings } from "@/lib/site-settings";
 import { getFeaturedCategories, getFeaturedProducts } from "@/lib/queries";
 import { telHref } from "@/lib/format";
+import { JsonLd } from "@/components/json-ld";
 
 export default async function HomePage() {
   const [categories, products, settings] = await Promise.all([
@@ -38,10 +39,7 @@ export default async function HomePage() {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      <JsonLd data={jsonLd} />
       <Hero />
       <CategoriesGrid categories={categories} />
       <FeaturedProducts products={products} />

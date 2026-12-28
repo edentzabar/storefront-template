@@ -109,16 +109,16 @@ new colors + brand name automatically.
 
 ## Setting up the database (per client)
 
-Each client should have **its own Supabase project** — never share a DB
+Each client should have **its own Neon project** — never share a DB
 between clients.
 
-1. Create a fresh Supabase project at https://supabase.com
-2. SQL Editor → run nothing (Prisma owns the schema).
-3. Settings → Database → copy the **Transaction pooler** connection
-   string (port 6543) → `DATABASE_URL` in `.env.local`.
-4. Copy the **Direct connection** string (port 5432) → `DIRECT_URL`.
+1. Create a fresh Neon project at https://neon.tech
+2. Run no SQL by hand (Prisma owns the schema).
+3. Copy the **pooled** connection string → `DATABASE_URL` in `.env.local`.
+4. Copy the **Direct connection** string → `DIRECT_URL`.
 5. `pnpm db:setup` (runs migrations + seeds placeholder categories).
-6. `pnpm db:make-admin you@example.com` to promote the first admin.
+6. `pnpm db:make-admin you@example.com` to make the first owner (after they registered and
+   verified their email). They turn on 2FA at `/admin/security`.
 
 ---
 
@@ -126,7 +126,7 @@ between clients.
 
 1. Push the fork to its own GitHub repo.
 2. Create a new Vercel project pointing at that repo.
-3. Add env vars (DATABASE_URL, DIRECT_URL, BETTER_AUTH_*, etc.).
+3. Add env vars (DATABASE_URL, DIRECT_URL, BETTER_AUTH_*, CRON_SECRET, etc.).
 4. First deploy will run `pnpm install` + `pnpm build`. `postinstall` only
    runs `prisma generate`, it does NOT apply migrations. Run
    `pnpm prisma migrate deploy` once against the production database

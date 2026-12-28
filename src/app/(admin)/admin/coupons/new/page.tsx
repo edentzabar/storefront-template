@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -8,7 +9,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function NewCouponPage() {
+export default async function NewCouponPage() {
+  await requirePagePermission("coupons.write", "/admin/coupons/new");
   return (
     <div className="p-4 md:p-8 max-w-[1600px]">
       <div className="mb-3">

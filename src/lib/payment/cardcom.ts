@@ -115,10 +115,9 @@ export function createCardComProvider(): PaymentProvider {
           sessionId: out.LowProfileCode,
         };
       } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : "פתיחת תשלום נכשלה",
-        };
+        // Gateway errors may include terminal/API details: log, don't return.
+        console.error("[cardcom] start failed", err);
+        return { ok: false, error: "פתיחת תשלום נכשלה" };
       }
     },
 
@@ -164,10 +163,8 @@ export function createCardComProvider(): PaymentProvider {
           last4: out.ExtShvaParams_Last4Digits || null,
         };
       } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : "אימות תשלום נכשל",
-        };
+        console.error("[cardcom] verify failed", err);
+        return { ok: false, error: "אימות תשלום נכשל" };
       }
     },
   };

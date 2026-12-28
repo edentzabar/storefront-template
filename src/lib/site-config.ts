@@ -40,6 +40,8 @@ export const siteConfig = {
   shop: {
     /** Free shipping above this amount (currency.code units) */
     freeShippingMin: 500,
+    /** Standard delivery fee below that amount */
+    shippingFee: 30,
     /** Warranty text shown on product pages / footer */
     warranty: "אחריות יצרן",
     /** Max number of credit-card installments shown in checkout */

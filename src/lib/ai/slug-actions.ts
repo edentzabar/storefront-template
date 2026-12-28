@@ -1,7 +1,7 @@
 "use server";
 
 import { getProvider } from "./provider";
-import { isAdmin } from "@/lib/session";
+import { hasPermission } from "@/lib/staff";
 import { hebrewToSlug } from "@/lib/hebrew-slug";
 import { dictionaryTranslate } from "@/lib/hebrew-dictionary";
 import { rateLimit, getClientIp, POLICIES } from "@/lib/rate-limit";
@@ -24,7 +24,7 @@ import { rateLimit, getClientIp, POLICIES } from "@/lib/rate-limit";
 export async function translateNameToSlug(
   name: string,
 ): Promise<{ slug: string; usedFallback: boolean }> {
-  if (!(await isAdmin())) {
+  if (!(await hasPermission("ai.use"))) {
     return { slug: "", usedFallback: true };
   }
   const trimmed = (name ?? "").trim();

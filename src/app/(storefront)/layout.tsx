@@ -25,6 +25,7 @@ export default async function StorefrontLayout({
     <ShopSettingsProvider
       value={{
         freeShippingMin: settings.shop.freeShippingMin,
+        shippingFee: settings.shop.shippingFee,
         shippingDays: settings.shop.shippingDays,
         warranty: settings.shop.warranty,
         returnDays: settings.shop.returnDays,

@@ -1,9 +1,10 @@
 "use server";
 
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 
 /**
  * Role promotion was intentionally removed from the admin panel:
@@ -17,7 +18,7 @@ import { isAdmin } from "@/lib/session";
  */
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("customers.write");
 }
 
 // ---------- tags & internal notes ----------

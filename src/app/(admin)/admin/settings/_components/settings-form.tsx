@@ -16,6 +16,7 @@ export function SettingsForm({ initial }: { initial: EditableSettings }) {
     "brand.name": initial.brand.name,
     "brand.logoUrl": initial.brand.logoUrl,
     "shop.freeShippingMin": String(initial.shop.freeShippingMin),
+    "shop.shippingFee": String(initial.shop.shippingFee),
     "shop.warranty": initial.shop.warranty,
     "shop.maxInstallments": String(initial.shop.maxInstallments),
     "shop.returnDays": String(initial.shop.returnDays),
@@ -78,7 +79,7 @@ export function SettingsForm({ initial }: { initial: EditableSettings }) {
           onChange={set("brand.logoUrl")}
           purpose="logo"
           aspect="wide"
-          help="PNG/SVG מומלץ עם רקע שקוף. אם משאירים ריק, מוצג שם המותג כטקסט מעוצב."
+          help="PNG או WebP מומלץ, עם רקע שקוף. אם משאירים ריק, מוצג שם המותג כטקסט מעוצב."
         />
       </Section>
 
@@ -113,6 +114,13 @@ export function SettingsForm({ initial }: { initial: EditableSettings }) {
             value={values["shop.freeShippingMin"]}
             onChange={set("shop.freeShippingMin")}
             help="סכום עגלה מינימלי למשלוח חינם"
+          />
+          <Field
+            label="דמי משלוח רגיל (₪)"
+            type="number"
+            value={values["shop.shippingFee"]}
+            onChange={set("shop.shippingFee")}
+            help="המחיר כשהעגלה מתחת לסכום הזה"
           />
           <Field
             label="מקסימום תשלומים"

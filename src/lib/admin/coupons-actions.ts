@@ -1,14 +1,16 @@
 "use server";
 
+import { actionError, isUniqueViolation } from "@/lib/action-errors";
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CouponType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 import { audit } from "@/lib/audit";
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("coupons.write");
 }
 
 const couponSchema = z.object({
@@ -86,9 +88,8 @@ export async function createCoupon(input: unknown) {
     revalidatePath("/admin/coupons");
     return { ok: true, id: c.id };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "שגיאה";
-    if (msg.includes("Unique constraint")) return { ok: false, error: "קוד זה כבר קיים" };
-    return { ok: false, error: msg };
+    if (isUniqueViolation(err)) return { ok: false, error: "קוד זה כבר קיים" };
+    return { ok: false, error: actionError(err, "שגיאה בשמירה", "coupons-actions") };
   }
 }
 
@@ -104,9 +105,8 @@ export async function updateCoupon(id: string, input: unknown) {
     revalidatePath(`/admin/coupons/${id}/edit`);
     return { ok: true };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "שגיאה";
-    if (msg.includes("Unique constraint")) return { ok: false, error: "קוד זה כבר קיים" };
-    return { ok: false, error: msg };
+    if (isUniqueViolation(err)) return { ok: false, error: "קוד זה כבר קיים" };
+    return { ok: false, error: actionError(err, "שגיאה בשמירה", "coupons-actions") };
   }
 }
 
@@ -116,7 +116,7 @@ export async function deleteCoupon(id: string) {
   try {
     await prisma.coupon.delete({ where: { id } });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה" };
+    return { ok: false, error: actionError(err, "שגיאה", "coupons-actions") };
   }
   await audit("coupon:delete", "coupon", id, { before });
   revalidatePath("/admin/coupons");

@@ -1,13 +1,15 @@
 "use server";
 
+import { actionError } from "@/lib/action-errors";
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { PopupAudience, PopupFrequency, PopupPage, PopupTrigger } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("content.write");
 }
 
 const popupSchema = z.object({
@@ -90,7 +92,7 @@ export async function deletePopup(id: string) {
   try {
     await prisma.popupCampaign.delete({ where: { id } });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה" };
+    return { ok: false, error: actionError(err, "שגיאה", "popups-actions") };
   }
   revalidatePath("/admin/popups");
   revalidatePath("/", "layout");

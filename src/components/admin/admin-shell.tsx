@@ -2,6 +2,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AdminThemeProvider } from "./theme-provider";
 import { AdminSidebar } from "./admin-sidebar";
 import { AdminTopbar } from "./admin-topbar";
+import { RoleProvider } from "./role-context";
 import type { AdminNotification } from "./notifications-bell";
 
 export function AdminShell({
@@ -10,14 +11,17 @@ export function AdminShell({
   userEmail,
   notifications,
   pendingOrders,
+  role,
 }: {
   children: React.ReactNode;
   userName: string;
   userEmail: string;
   notifications: AdminNotification[];
   pendingOrders: number;
+  role: string;
 }) {
   return (
+    <RoleProvider value={role}>
     <AdminThemeProvider>
       <TooltipProvider>
         <div className="min-h-screen flex bg-background text-foreground">
@@ -38,5 +42,6 @@ export function AdminShell({
         </div>
       </TooltipProvider>
     </AdminThemeProvider>
+    </RoleProvider>
   );
 }

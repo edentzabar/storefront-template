@@ -3,16 +3,19 @@ import "server-only";
 /**
  * One-shot environment audit run at server boot via instrumentation.ts.
  *
- * Categorizes env vars into three buckets:
- *   • required — missing means refuse to boot (already enforced in
- *     auth.ts for BETTER_AUTH_SECRET).
- *   • prodRequired — missing in production triggers a loud console.error
- *     but doesn't crash. We prefer "ship with a warning" over "downtime"
- *     when an admin forgets to set ADMIN_NOTIFICATION_EMAIL.
- *   • prodRecommended — missing in production logs a warning. These
- *     don't break anything; they just weaken the defense.
+ * Two buckets:
+ *   • PROD_REQUIRED: missing in production means the server refuses to
+ *     boot (auditEnv throws). These are vars whose absence makes the app
+ *     insecure or broken: auth secret, DB, cron secret (otherwise the
+ *     cron endpoint can't be authenticated), and the shared rate-limit
+ *     store (the in-memory fallback is per-instance and useless on
+ *     serverless, which silently disables brute-force protection).
+ *   • PROD_RECOMMENDED: missing in production logs a warning. These
+ *     degrade features but don't weaken security.
  *
- * In dev we stay quiet so the local server log doesn't get spammy.
+ * In dev we stay quiet so the local server log doesn't get spammy. The
+ * production build phase is skipped too: env is checked when the server
+ * actually starts, not on the build machine.
  */
 
 type Check = {
@@ -37,18 +40,18 @@ const PROD_REQUIRED: Check[] = [
     what: "כתובת הבסיס של האתר בפרודקשן (https://...)",
     why: "ה-cookie ושמירת ההפניות חוזרים אליו.",
   },
+  {
+    name: "CRON_SECRET",
+    what: "סוד משותף ש-Vercel Cron שולח ב-Authorization",
+    why: "בלי זה נתיבי ה-cron מחזירים 500 ולא רצים (fail closed).",
+  },
 ];
 
 const PROD_RECOMMENDED: Check[] = [
   {
-    name: "UPSTASH_REDIS_REST_URL",
-    what: "כתובת REST של Upstash Redis",
-    why: "בלי זה ה-rate-limit עובד in-memory לכל instance של Vercel — בפועל כמעט לא עובד כי בקשה הבאה תלך ל-instance אחר. החינמי של Upstash מספיק להמון: https://upstash.com",
-  },
-  {
-    name: "UPSTASH_REDIS_REST_TOKEN",
-    what: "טוקן REST של Upstash Redis",
-    why: "צריך יחד עם ה-URL כדי שהחיבור יעבוד.",
+    name: "ANTHROPIC_API_KEY",
+    what: "מפתח API של Anthropic לפיצ׳רי ה-AI",
+    why: "המפתח נקרא רק ממשתנה סביבה. בלי זה ה-AI מציג הודעת \"לא מוגדר\".",
   },
   {
     name: "BLOB_READ_WRITE_TOKEN",
@@ -73,7 +76,11 @@ const PROD_RECOMMENDED: Check[] = [
 ];
 
 export function auditEnv() {
+  if (process.env.NODE_ENV === "production" && process.env.STAFF_MFA_OPTIONAL === "true") {
+    console.error("[env] SECURITY: STAFF_MFA_OPTIONAL=true, staff can enter the admin without 2FA. Test drafts only; remove before launch.");
+  }
   if (process.env.NODE_ENV !== "production") return;
+  if (process.env.NEXT_PHASE === "phase-production-build") return;
 
   const missing = (list: Check[]) =>
     list.filter((c) => !process.env[c.name]);
@@ -82,26 +89,25 @@ export function auditEnv() {
   const recommendedMissing = missing(PROD_RECOMMENDED);
 
   if (requiredMissing.length === 0 && recommendedMissing.length === 0) {
-    // eslint-disable-next-line no-console
     console.log("[env-check] ✓ all production environment vars present");
     return;
   }
 
-  if (requiredMissing.length > 0) {
-    // eslint-disable-next-line no-console
-    console.error(
-      "\n[env-check] ✗ CRITICAL env vars missing in production:\n" +
-        requiredMissing.map((c) => `  - ${c.name}: ${c.what}\n    → ${c.why}`).join("\n") +
+  if (recommendedMissing.length > 0) {
+    console.warn(
+      "\n[env-check] ⚠ recommended env vars missing:\n" +
+        recommendedMissing.map((c) => `  - ${c.name}: ${c.what}\n    → ${c.why}`).join("\n") +
         "\n",
     );
   }
 
-  if (recommendedMissing.length > 0) {
-    // eslint-disable-next-line no-console
-    console.warn(
-      "\n[env-check] ⚠ recommended env vars missing — security/UX weakened:\n" +
-        recommendedMissing.map((c) => `  - ${c.name}: ${c.what}\n    → ${c.why}`).join("\n") +
-        "\n",
-    );
+  if (requiredMissing.length > 0) {
+    const report =
+      "[env-check] CRITICAL env vars missing in production, refusing to start:\n" +
+      requiredMissing.map((c) => `  - ${c.name}: ${c.what}\n    → ${c.why}`).join("\n");
+    console.error("\n" + report + "\n");
+    // Fail closed: better no server than one running without auth
+    // secrets, cron auth or a working rate limiter.
+    throw new Error(report);
   }
 }

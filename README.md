@@ -3,7 +3,7 @@
 White-label e-commerce template for spinning up RTL Hebrew storefronts.
 One fork = one client. Built to be re-skinned in 1-2 hours from an HTML mockup.
 
-`Next.js 16` (`App Router` + `Turbopack`) · `TypeScript` · `Tailwind 4` · `shadcn` / `base-ui` (`RTL`) · `Prisma 6` + `Supabase` (`Postgres`) · `better-auth` · `Zustand` · `Vercel Blob` · `Resend`.
+`Next.js 16` (`App Router` + `Turbopack`) · `TypeScript` · `Tailwind 4` · `shadcn` / `base-ui` (`RTL`) · `Prisma 6` + `Neon` (`Postgres`) · `better-auth` · `Zustand` · `Vercel Blob` · `Resend`.
 
 ---
 
@@ -25,11 +25,18 @@ cp .env.example .env.local
 
 # 5. Set up the database
 pnpm db:setup          # runs migrate + seed
-pnpm db:make-admin you@example.com   # promote first user to admin
+# register on the site and verify the email first, then:
+pnpm db:make-admin you@example.com   # makes that person the owner
 
 # 6. Run
 pnpm dev               # http://localhost:3000
 ```
+
+The owner must turn on two-factor authentication at `/admin/security` before `/admin` opens.
+Without `RESEND_API_KEY`, development emails (verification links included) are saved as HTML files in
+`~/.local/share/storefront/outbox`.
+
+No cloud database yet? `pnpm db:local` runs a real Postgres 17 on this computer and prints its URL.
 
 For the full re-skin checklist (what to edit per client) see **[THEMING.md](./THEMING.md)**.
 
@@ -94,7 +101,9 @@ when you change them.
 | `pnpm db:deploy`              | Apply existing migrations (prod)                    |
 | `pnpm db:seed`                | Seed placeholder categories                         |
 | `pnpm db:setup`               | `db:deploy` + `db:seed`                             |
-| `pnpm db:make-admin <email>`  | Promote a user to admin                             |
+| `pnpm db:make-admin <email> [role]` | Make a verified user owner (default) or another staff role |
+| `pnpm db:local`               | Local Postgres 17 (second project: `DB_PORT=54330`)  |
+| `pnpm test:authz`             | Checks every admin page and action against every role. Needs a running dev server (`BASE_URL`) and a test database, never production |
 | `pnpm db:studio`              | Open Prisma Studio for manual edits                 |
 
 ---
@@ -102,22 +111,36 @@ when you change them.
 ## Environment
 
 ```
-# Postgres (Supabase recommended)
-DATABASE_URL=                  # pooled connection (Supabase: port 6543, pgbouncer=true)
-DIRECT_URL=                    # direct connection (Supabase: port 5432, used for migrations)
+# Postgres (Neon recommended)
+DATABASE_URL=                  # pooled connection (Neon: the "-pooler" host)
+DIRECT_URL=                    # direct connection (Neon: the host without "-pooler", used for migrations)
 
 # Auth
 BETTER_AUTH_SECRET=            # node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 BETTER_AUTH_URL=               # http://localhost:3000 in dev, prod URL in prod
 NEXT_PUBLIC_BETTER_AUTH_URL=   # same as BETTER_AUTH_URL
 
+# Required in production: the server refuses to start without it
+CRON_SECRET=                   # openssl rand -hex 32
+
 # Optional
+ANTHROPIC_API_KEY=             # admin assistant and AI texts
 BLOB_READ_WRITE_TOKEN=         # Vercel Blob — used by /admin/import to host images
 RESEND_API_KEY=                # transactional emails (order confirmations, abandoned-cart)
-RESEND_FROM=                   # verified sender, e.g. "Brand <noreply@yourdomain.com>"
+EMAIL_FROM=                    # verified sender, e.g. "Brand <noreply@yourdomain.com>"
 ```
 
 See `.env.example` for a copy-paste template.
+
+---
+
+## Keep the storefront cached
+
+Storefront pages are served from cache, which keeps Vercel cost near zero. To keep it that way:
+- Never read `cookies()`, `headers()` or the session in the root layout, the storefront layout or shared components.
+- `src/proxy.ts` runs on `/admin` only. Domain redirects go in `next.config.ts` or Vercel, not in the proxy.
+- After any change a shopper can see, call `revalidateStorefront()`.
+- `pnpm build` must list the storefront pages as ○ or ●, not ƒ.
 
 ---
 
@@ -134,6 +157,8 @@ See `.env.example` for a copy-paste template.
 - Configurable popups (newsletter, announcement, promotion)
 
 **Admin / CRM (`/admin`)**
+- AI assistant: does store work from a chat message, small changes with undo, big ones wait for approval
+- Staff and roles (6 roles), mandatory 2FA, passkeys, audit log, privacy export/erase (see SECURITY.md)
 - Dashboard — orders, revenue, top products
 - Products — CRUD, featured toggle, stock, image gallery
 - Categories — CRUD with safe-delete

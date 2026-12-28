@@ -1,12 +1,14 @@
 "use server";
 
+import { actionError } from "@/lib/action-errors";
+import { requirePermission } from "@/lib/staff";
+
 import { after } from "next/server";
 import { revalidatePath, updateTag } from "next/cache";
 import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 import { sendEmail } from "@/lib/email/client";
 import { orderStatusEmail } from "@/lib/email/templates";
 import { audit } from "@/lib/audit";
@@ -47,18 +49,13 @@ function notifyStatusChange(orderId: string, newStatus: OrderStatus) {
 const statusSchema = z.enum(OrderStatus);
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("orders.write");
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
   await assertAdmin();
   const parsed = statusSchema.safeParse(status);
   if (!parsed.success) return { ok: false, error: "סטטוס לא חוקי" };
-  const before = await prisma.order.findUnique({
-    where: { id: orderId },
-    select: { status: true },
-  });
-
   // INVENTORY: stock has to follow the cancellation state in BOTH
   // directions.
   //   • entering "cancelled"  → give the units back
@@ -66,12 +63,15 @@ export async function updateOrderStatus(orderId: string, status: string) {
   // Guarding on the previous status means re-saving the same status is
   // a no-op, so we never double-count. Items whose product was hard-
   // deleted have productId = null and are skipped.
-  const wasCancelled = before?.status === "cancelled";
-  const willBeCancelled = parsed.data === "cancelled";
-  const isCancelling = willBeCancelled && !wasCancelled;
-  const isReinstating = wasCancelled && !willBeCancelled;
-
-  await prisma.$transaction(async (tx) => {
+  // The row is locked first: two people cancelling at the same moment must
+  // not both see "not cancelled yet" and return the units twice.
+  const { before, isCancelling } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "orders" WHERE id = ${orderId} FOR UPDATE`;
+    const before = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
+    const wasCancelled = before?.status === "cancelled";
+    const willBeCancelled = parsed.data === "cancelled";
+    const isCancelling = willBeCancelled && !wasCancelled;
+    const isReinstating = wasCancelled && !willBeCancelled;
     await tx.order.update({
       where: { id: orderId },
       data: { status: parsed.data },
@@ -91,6 +91,7 @@ export async function updateOrderStatus(orderId: string, status: string) {
         });
       }
     }
+    return { before, isCancelling };
   });
 
   await audit("order:status:update", "order", orderId, {
@@ -143,7 +144,7 @@ export async function deleteOrder(orderId: string) {
   try {
     await prisma.order.delete({ where: { id: orderId } });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה במחיקה" };
+    return { ok: false, error: actionError(err, "שגיאה במחיקה", "orders-actions") };
   }
   await audit("order:delete", "order", orderId, { before });
   revalidatePath("/admin/orders");

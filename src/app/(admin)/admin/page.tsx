@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { differenceInCalendarDays } from "date-fns";
 import {
@@ -42,6 +43,7 @@ export default async function AdminDashboard({
 }: {
   searchParams: Promise<{ window?: string; from?: string; to?: string }>;
 }) {
+  await requirePagePermission("dashboard.read", "/admin");
   const params = await searchParams;
 
   // Resolve the active range: custom from/to wins, else windowDays, else 30 days.

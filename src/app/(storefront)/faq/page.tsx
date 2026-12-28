@@ -8,6 +8,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { JsonLd } from "@/components/json-ld";
 
 export const metadata: Metadata = {
   title: "שאלות נפוצות",
@@ -27,10 +28,7 @@ export default function FaqPage() {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-      />
+      <JsonLd data={faqJsonLd} />
       <Breadcrumbs items={[{ label: "בית", href: "/" }, { label: "שאלות נפוצות" }]} />
       <PageHero title="שאלות נפוצות" eyebrow="FAQ" />
       <main className="py-14 px-6 lg:px-10">

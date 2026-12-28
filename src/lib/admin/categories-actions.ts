@@ -1,11 +1,13 @@
 "use server";
 
+import { actionError } from "@/lib/action-errors";
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath } from "next/cache";
 import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 
 /* ────────────── Schemas ────────────── */
 
@@ -66,7 +68,7 @@ function parseChildrenField(formData: FormData) {
 }
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("categories.write");
 }
 
 /**
@@ -162,7 +164,7 @@ export async function createCategory(
       }
     });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה ביצירה" };
+    return { ok: false, error: actionError(err, "שגיאה ביצירה", "categories-actions") };
   }
   revalidatePath("/admin/categories");
   revalidateStorefront();
@@ -301,7 +303,7 @@ export async function updateCategory(
       }
     });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה בעדכון" };
+    return { ok: false, error: actionError(err, "שגיאה בעדכון", "categories-actions") };
   }
   revalidatePath("/admin/categories");
   revalidateStorefront();
@@ -353,7 +355,7 @@ export async function reorderTopLevelCategories(orderedIds: string[]): Promise<{
       ),
     );
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה בעדכון סדר" };
+    return { ok: false, error: actionError(err, "שגיאה בעדכון סדר", "categories-actions") };
   }
   revalidatePath("/admin/categories");
   revalidateStorefront();
@@ -386,7 +388,7 @@ export async function deleteCategory(categoryId: string) {
     }
     await prisma.category.delete({ where: { id: categoryId } });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה במחיקה" };
+    return { ok: false, error: actionError(err, "שגיאה במחיקה", "categories-actions") };
   }
   revalidatePath("/admin/categories");
   revalidateStorefront();

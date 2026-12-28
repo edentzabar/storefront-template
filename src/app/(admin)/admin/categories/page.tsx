@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { AdminPageHeader } from "../_components/admin-page-header";
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminCategoriesPage() {
+  await requirePagePermission("categories.write", "/admin/categories");
   const all = await prisma.category.findMany({
     include: { _count: { select: { products: true } } },
     orderBy: { sortOrder: "asc" },

@@ -1,34 +1,20 @@
 import type { NextConfig } from "next";
 
 /**
- * Security response headers applied to every route.
+ * Static security response headers applied to every route.
  *
- * Reasoning per header:
- *   • HSTS — force HTTPS for 2 years, includes subdomains, preload-eligible.
- *   • X-Frame-Options DENY — admin can't be iframed → clickjacking blocked.
- *     (Also covered by CSP frame-ancestors, but legacy browsers honor this.)
- *   • X-Content-Type-Options nosniff — browser won't reinterpret a JSON
- *     response as HTML, blocking some XSS-via-MIME-confusion vectors.
- *   • Referrer-Policy — leak as little as possible to outbound clicks
- *     (no path, no query, no params).
- *   • Permissions-Policy — explicitly deny powerful APIs we never use.
- *   • Content-Security-Policy — defense in depth: even if an XSS slipped
- *     in, it couldn't exfiltrate to a third-party domain or load a remote
- *     script. We allow:
- *       - 'self' for scripts/styles/fonts
- *       - 'unsafe-inline' on style-src (Tailwind generates inline styles;
- *          modern CSP can't avoid this without nonces, which Next 16 still
- *          doesn't expose cleanly)
- *       - 'unsafe-inline' on script-src (Next inlines bootstrap scripts in
- *          RSC payloads; without nonces this is needed)
- *       - data: + https: for images (Blob storage, gravatar-like cases)
- *       - vercel-storage.com for direct image fetches if any bypass next/image
- *       - https://api.anthropic.com / openai / google for AI provider calls
- *         made from the server (these are NOT subject to browser CSP but
- *         listing them in connect-src documents the egress surface)
- *     The CSP is intentionally not a paranoia-max default; it's a
- *     pragmatic one for an e-commerce front-end. Tighten further by
- *     introducing nonces once Next 16 stabilizes its CSP nonce API.
+ * Content-Security-Policy comes in three parts: /admin gets a per-request nonce policy from
+ * src/proxy.ts, /api gets a locked-down one, and storefront pages get the fixed policy below.
+ * Storefront pages are cached HTML, so they cannot carry a nonce and need 'unsafe-inline' for the
+ * scripts Next inlines; everything else (hosts, frames, forms, objects) stays closed.
+ *
+ *   • HSTS: force HTTPS for 2 years, includes subdomains, preload-eligible.
+ *   • X-Frame-Options DENY: legacy twin of CSP frame-ancestors 'none'.
+ *   • X-Content-Type-Options nosniff: no MIME sniffing of responses.
+ *   • Referrer-Policy: only the origin leaves the site.
+ *   • Permissions-Policy: deny powerful APIs we never use.
+ *   • Cross-Origin-Opener-Policy same-origin: isolates our browsing
+ *     context from cross-origin popups/openers (tabnabbing, XS-Leaks).
  */
 const SECURITY_HEADERS = [
   {
@@ -42,34 +28,30 @@ const SECURITY_HEADERS = [
     key: "Permissions-Policy",
     value: "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
   },
-  {
-    key: "Content-Security-Policy",
-    value: [
-      "default-src 'self'",
-      // 'unsafe-eval' is kept ONLY for Next.js dev (HMR / React Refresh
-      // use eval). In production it's removed via the conditional below.
-      // 'unsafe-inline' is required because Next 16 doesn't yet expose
-      // nonces cleanly for the RSC bootstrap scripts.
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "img-src 'self' data: blob: https:",
-      "font-src 'self' https://fonts.gstatic.com data:",
-      // Connect-src: where the browser is allowed to fetch from.
-      // Anthropic/OpenAI/Google AI calls are made server-side so they
-      // don't technically need to be here, but listing keeps the
-      // egress surface documented.
-      "connect-src 'self' https://*.vercel-storage.com https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com",
-      "frame-ancestors 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "object-src 'none'",
-    ].join("; "),
-  },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+];
+
+const STOREFRONT_CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+const API_HEADERS = [
+  { key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'; base-uri 'none'" },
 ];
 
 const nextConfig: NextConfig = {
   // Prisma engine must not be bundled by Turbopack.
-  serverExternalPackages: ["@prisma/client", "prisma"],
+  serverExternalPackages: ["@prisma/client", "prisma", "sharp"],
   // Server actions default to a 1MB body limit — way too small for
   // product images. The Blob upload action enforces its own 8MB cap
   // (src/lib/admin/upload-actions.ts), so we bump the framework
@@ -91,6 +73,14 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: SECURITY_HEADERS,
+      },
+      {
+        source: "/((?!admin(?:/|$)|api/).*)",
+        headers: [{ key: "Content-Security-Policy", value: STOREFRONT_CSP }],
+      },
+      {
+        source: "/api/:path*",
+        headers: API_HEADERS,
       },
     ];
   },

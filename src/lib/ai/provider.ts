@@ -7,8 +7,8 @@ import { getSiteSettings } from "@/lib/site-settings";
  * layer so we can swap providers later without touching the call sites.
  *
  * Current state: only ANTHROPIC is wired (and as a stub — returns
- * placeholders until you set the API key in `/admin/settings` or via
- * the ANTHROPIC_API_KEY env var). Add OpenAI / Google by implementing
+ * placeholders until you set the ANTHROPIC_API_KEY env var). API keys
+ * come ONLY from server environment variables, never from site settings. Add OpenAI / Google by implementing
  * the same interface and registering them in `getProvider()`.
  */
 
@@ -50,7 +50,7 @@ export type ProviderFailureReason = "disabled" | "no-key" | "no-provider";
  * Walks the resolution chain:
  *   1. site_setting.ai.enabled === false  → reason="disabled", null
  *   2. site_setting.ai.provider === ""    → reason="no-provider", null
- *   3. no apiKey in DB AND no env var     → reason="no-key", null
+ *   3. no env var for the provider        → reason="no-key", null
  *   4. otherwise                          → real provider instance
  */
 export async function getProvider(): Promise<Resolved> {
@@ -58,8 +58,7 @@ export async function getProvider(): Promise<Resolved> {
   if (!settings.ai.enabled) return { provider: null, reason: "disabled" };
   if (!settings.ai.provider) return { provider: null, reason: "no-provider" };
 
-  const envKey = providerEnvKey(settings.ai.provider);
-  const apiKey = settings.ai.apiKey || (envKey ? process.env[envKey] : "") || "";
+  const apiKey = providerApiKey(settings.ai.provider);
   if (!apiKey) return { provider: null, reason: "no-key" };
 
   switch (settings.ai.provider) {
@@ -76,6 +75,18 @@ export async function getProvider(): Promise<Resolved> {
         reason: "ok",
       };
   }
+}
+
+/** The server-side API key for a provider, or "" when not configured. */
+function providerApiKey(p: string): string {
+  const envKey = providerEnvKey(p);
+  return (envKey ? process.env[envKey] : "") || "";
+}
+
+/** For admin UI: whether a key is configured, without exposing it. */
+export async function isAiKeyConfigured(): Promise<boolean> {
+  const settings = await getSiteSettings();
+  return Boolean(providerApiKey(settings.ai.provider || "anthropic"));
 }
 
 function providerEnvKey(p: string): string | null {
@@ -136,5 +147,5 @@ function createGenericStub(name: string, apiKey: string, model: string): AIProvi
   };
 }
 
-const STUB_TEXT_PREFIX = "🤖 [סטאב AI] תשובה לדוגמה. הגדירו ספק + מפתח באדמין → הגדרות → AI. הפנייה האחרונה: ";
-const STUB_VISION_PREFIX = "🤖 [סטאב AI Vision] תיאור לדוגמה — חברו API key באדמין → הגדרות → AI:";
+const STUB_TEXT_PREFIX = "🤖 [סטאב AI] תשובה לדוגמה. הגדירו ספק באדמין והגדירו ANTHROPIC_API_KEY בשרת. הפנייה האחרונה: ";
+const STUB_VISION_PREFIX = "🤖 [סטאב AI Vision] תיאור לדוגמה. הגדירו ANTHROPIC_API_KEY בשרת:";

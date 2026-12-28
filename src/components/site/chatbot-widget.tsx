@@ -14,7 +14,9 @@ import { chatbotReply } from "@/lib/ai/chatbot-actions";
  * other than the merchant's chosen AI provider.
  */
 
-type Message = { role: "user" | "assistant"; content: string };
+// `sig` is the server signature on real assistant replies; the server
+// ignores assistant turns without one (error notices, forged turns).
+type Message = { role: "user" | "assistant"; content: string; sig?: string };
 
 type Props = {
   welcomeMessage: string;
@@ -71,7 +73,7 @@ export function ChatbotWidget({ welcomeMessage, position }: Props) {
         message: text,
       });
       if (result.ok) {
-        setHistory((h) => [...h, { role: "assistant", content: result.text }]);
+        setHistory((h) => [...h, { role: "assistant", content: result.text, sig: result.sig }]);
       } else {
         setHistory((h) => [
           ...h,

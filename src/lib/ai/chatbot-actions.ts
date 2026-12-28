@@ -5,6 +5,8 @@ import { getSiteSettings } from "@/lib/site-settings";
 import { getProvider, type ChatMessage } from "./provider";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp, POLICIES } from "@/lib/rate-limit";
+import { signToken, verifyToken } from "@/lib/tokens";
+import { createHash } from "crypto";
 
 /**
  * Chatbot turn — caller passes the full history (or a recent slice)
@@ -24,6 +26,8 @@ import { rateLimit, getClientIp, POLICIES } from "@/lib/rate-limit";
 const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   content: z.string().min(1).max(2000),
+  /** Server signature over an assistant turn (see signAssistantTurn). */
+  sig: z.string().max(1000).optional(),
 });
 
 const inputSchema = z.object({
@@ -32,7 +36,7 @@ const inputSchema = z.object({
 });
 
 export type ChatbotReply =
-  | { ok: true; text: string }
+  | { ok: true; text: string; sig: string }
   | { ok: false; reason: "disabled" | "no-provider" | "no-key" | "error"; message: string };
 
 const CONTEXT_CACHE_TTL_MS = 60_000; // re-pull catalog snapshot at most once a minute
@@ -88,13 +92,13 @@ export async function chatbotReply(input: z.infer<typeof inputSchema>): Promise<
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
-    ...parsed.data.history,
+    ...sanitizeHistory(parsed.data.history),
     { role: "user", content: parsed.data.message },
   ];
 
   try {
-    const text = await provider.text(messages, { maxTokens: 400 });
-    return { ok: true, text: text.trim() };
+    const text = (await provider.text(messages, { maxTokens: 400 })).trim();
+    return { ok: true, text, sig: signAssistantTurn(text) };
   } catch (err) {
     // SECURITY: Do NOT echo the provider's error message to the
     // client. It can leak the model name, request id, sometimes
@@ -107,6 +111,50 @@ export async function chatbotReply(input: z.infer<typeof inputSchema>): Promise<
       message: "שגיאה בתקשורת. נסי שוב.",
     };
   }
+}
+
+/*
+ * History hardening. The browser keeps the transcript, so it could
+ * forge "assistant" turns (e.g. a fake earlier reply promising a 90%
+ * discount, or instructions the model would then treat as its own).
+ * Assistant turns are therefore accepted only when they carry a valid
+ * server signature issued with the original reply; unsigned or tampered
+ * ones are dropped. User turns are kept but the transcript is capped.
+ */
+const HISTORY_MAX_TURNS = 12;
+const HISTORY_MAX_CHARS = 8000;
+const TURN_SIG_TTL_MS = 12 * 60 * 60_000;
+
+function turnHash(text: string): string {
+  return createHash("sha256").update(`chatbot-turn:${text}`).digest("base64url");
+}
+
+function signAssistantTurn(text: string): string {
+  return signToken({ h: turnHash(text) }, TURN_SIG_TTL_MS);
+}
+
+function sanitizeHistory(history: z.infer<typeof messageSchema>[]): ChatMessage[] {
+  const kept: ChatMessage[] = [];
+  for (const m of history) {
+    if (m.role === "user") {
+      kept.push({ role: "user", content: m.content });
+      continue;
+    }
+    const v = m.sig ? verifyToken<{ h: string; exp: number }>(m.sig) : null;
+    if (v && v.h === turnHash(m.content)) kept.push({ role: "assistant", content: m.content });
+  }
+  // Keep the most recent turns within the size budget.
+  const recent = kept.slice(-HISTORY_MAX_TURNS);
+  let total = 0;
+  const out: ChatMessage[] = [];
+  for (let i = recent.length - 1; i >= 0; i--) {
+    total += recent[i].content.length;
+    if (total > HISTORY_MAX_CHARS) break;
+    out.unshift(recent[i]);
+  }
+  // Providers expect the conversation to start with a user turn.
+  while (out.length && out[0].role !== "user") out.shift();
+  return out;
 }
 
 async function getCatalogContext(): Promise<string> {

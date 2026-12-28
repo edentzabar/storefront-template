@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { Breadcrumbs } from "@/components/site/breadcrumbs";
 import { getCurrentUser } from "@/lib/session";
 import { LoginForm } from "./login-form";
@@ -22,7 +23,9 @@ export default async function LoginPage() {
           <h1 className="font-body text-3xl font-light text-brand-primary mb-8 text-center">
             התחברות
           </h1>
-          <LoginForm />
+          <Suspense>
+            <LoginForm />
+          </Suspense>
         </div>
       </main>
     </>

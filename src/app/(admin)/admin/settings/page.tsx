@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { getSiteSettings } from "@/lib/site-settings";
 import { SettingsForm } from "./_components/settings-form";
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default async function SettingsPage() {
+  await requirePagePermission("settings.write", "/admin/settings");
   const settings = await getSiteSettings();
 
   return (

@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -26,6 +27,7 @@ export const metadata: Metadata = {
 type Params = { params: Promise<{ id: string }> };
 
 export default async function OrderDetailPage({ params }: Params) {
+  await requirePagePermission("orders.read", "/admin/orders/[id]");
   const { id } = await params;
   const order = await prisma.order.findUnique({
     where: { id },

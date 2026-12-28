@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { ImportWizard } from "./_components/import-wizard";
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ImportPage() {
+  await requirePagePermission("import.run", "/admin/import");
   const categories = await prisma.category.findMany({
     where: { isActive: true },
     orderBy: { sortOrder: "asc" },

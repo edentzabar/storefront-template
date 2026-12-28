@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
@@ -24,6 +25,7 @@ export default async function AdminCustomersPage({
 }: {
   searchParams: Promise<{ segment?: string; q?: string }>;
 }) {
+  await requirePagePermission("customers.read", "/admin/customers");
   const params = await searchParams;
   const q = (params.q ?? "").trim();
   const segmentFilter = SEGMENT_KEYS.includes(params.segment as SegmentKey)

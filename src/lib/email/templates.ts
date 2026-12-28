@@ -249,7 +249,7 @@ export function verifyEmailTemplate(opts: { name: string; url: string }) {
     </p>
     <p style="margin:0 0 28px 0;text-align:center;">
       <a
-        href="${opts.url}"
+        href="${escapeHtml(opts.url)}"
         style="display:inline-block;padding:14px 28px;background:${PALETTE.primary};color:#ffffff;font-size:13px;letter-spacing:0.18em;text-transform:uppercase;text-decoration:none;font-weight:500;"
       >אמת אימייל</a>
     </p>
@@ -264,6 +264,25 @@ export function verifyEmailTemplate(opts: { name: string; url: string }) {
   return {
     subject: `${siteConfig.name} · אימות חשבון`,
     html: wrap({ previewText: "אימות אימייל חד פעמי", bodyHtml: body }),
+  };
+}
+
+export function resetPasswordTemplate(opts: { name: string; url: string }) {
+  const body = `
+    <p style="margin:0 0 16px 0;font-size:16px;color:${PALETTE.primary};">שלום ${escapeHtml(opts.name)},</p>
+    <p style="margin:0 0 20px 0;font-size:14px;color:${PALETTE.text};line-height:1.7;">
+      קיבלנו בקשה לאפס את הסיסמה לחשבון שלך ב-${escapeHtml(siteConfig.name)}. לבחירת סיסמה חדשה:
+    </p>
+    <p style="margin:0 0 28px 0;text-align:center;">
+      <a href="${escapeHtml(opts.url)}" style="display:inline-block;padding:14px 28px;background:${PALETTE.primary};color:#ffffff;font-size:14px;text-decoration:none;font-weight:600;">בחירת סיסמה חדשה</a>
+    </p>
+    <p style="margin:0 0 12px 0;font-size:12px;color:${PALETTE.textSoft};line-height:1.6;">
+      הקישור תקף לשעה אחת ולשימוש אחד. אחרי האיפוס כל החיבורים הקיימים לחשבון מתנתקים. אם לא ביקשת איפוס, אפשר להתעלם מהמייל, והסיסמה נשארת כמו שהיא.
+    </p>
+  `;
+  return {
+    subject: `${siteConfig.name} · איפוס סיסמה`,
+    html: wrap({ previewText: "איפוס סיסמה", bodyHtml: body }),
   };
 }
 

@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminPopupsPage() {
+  await requirePagePermission("content.write", "/admin/popups");
   const popups = await prisma.popupCampaign.findMany({
     orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
   });

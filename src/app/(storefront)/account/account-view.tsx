@@ -1,5 +1,6 @@
 "use client";
 
+import { isStaffRole } from "@/lib/rbac";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -68,7 +69,7 @@ export function AccountView({ user, orders }: Props) {
             {user.phone && <div className="text-sm text-brand-text-soft">{user.phone}</div>}
           </div>
           <div className="flex flex-col gap-2 items-stretch">
-            {user.role === "admin" && (
+            {isStaffRole(user.role) && (
               <Link
                 href="/admin"
                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-brand-accent text-white text-[0.76rem] tracking-[0.15em] uppercase font-medium hover:bg-brand-accent-dark transition-colors no-underline"

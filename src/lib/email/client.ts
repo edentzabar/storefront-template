@@ -21,14 +21,24 @@ export type SendEmailInput = {
 };
 
 const DEFAULT_FROM =
-  process.env.EMAIL_FROM ?? `${siteConfig.name} <onboarding@resend.dev>`;
+  process.env.EMAIL_FROM ?? process.env.RESEND_FROM ?? `${siteConfig.name} <onboarding@resend.dev>`;
 
 export async function sendEmail(input: SendEmailInput): Promise<
   { ok: true; id: string } | { ok: false; error: string; skipped?: boolean }
 > {
   const client = getClient();
   if (!client) {
-    console.warn("[email] RESEND_API_KEY not set — skipping send to:", input.to);
+    if (process.env.NODE_ENV !== "production") {
+      // Development outbox: emails land in .data/outbox so flows (verify, reset) can be tested locally.
+      const { mkdir, writeFile } = await import("node:fs/promises");
+      const dir = `${(await import("node:os")).homedir()}/.local/share/storefront/outbox`; // outside the project (no dev reloads)
+      await mkdir(dir, { recursive: true });
+      const file = `${dir}/${Date.now()}-${String(input.to).replace(/[^a-z0-9@.]/gi, "_")}.html`;
+      await writeFile(file, `<!-- to: ${input.to} | subject: ${input.subject} -->\n${input.html}`);
+      console.info("[email] dev outbox:", file);
+      return { ok: false, error: "Email not configured (written to dev outbox)", skipped: true };
+    }
+    console.warn("[email] RESEND_API_KEY not set — skipping send");
     return { ok: false, error: "Email not configured", skipped: true };
   }
   try {

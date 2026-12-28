@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { AdminPageHeader } from "../../_components/admin-page-header";
 import { CategoryForm } from "../_components/category-form";
@@ -8,7 +9,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function NewCategoryPage() {
+export default async function NewCategoryPage() {
+  await requirePagePermission("categories.write", "/admin/categories/new");
   // New categories are always created as top-level — subcategories live
   // inside their parent's form. The form here exposes the inline
   // "תתי-קטגוריות" editor for adding them up front if desired.

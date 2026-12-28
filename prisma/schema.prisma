@@ -14,9 +14,16 @@ datasource db {
 
 // ---------- enums ----------
 
+/// Staff roles map to permission sets in src/lib/rbac.ts (deny by default).
+/// `admin` is kept for existing rows; new staff should get a narrower role.
 enum UserRole {
   customer
+  owner
   admin
+  shop_manager
+  support
+  content
+  viewer
 }
 
 enum OrderStatus {
@@ -82,13 +89,16 @@ model User {
   role          UserRole  @default(customer)
   tags          Json      @default("[]") // string array of admin-applied tags (VIP-manual, friend, etc.)
   internalNotes String? // free text, admin-only
+  /// better-auth twoFactor plugin. Mandatory for every staff role (enforced in src/lib/staff.ts).
+  twoFactorEnabled Boolean @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  twoFactors    TwoFactor[]
+  passkeys      Passkey[]
   sessions      Session[]
   accounts      Account[]
   orders        Order[]
   addresses     Address[]
-  auditLogs     AuditLog[]
 
   @@map("user")
 }
@@ -124,6 +134,51 @@ model Account {
   updatedAt             DateTime  @updatedAt
 
   @@map("account")
+}
+
+model TwoFactor {
+  id                      String  @id
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean @default(true)
+  failedVerificationCount Int     @default(0)
+  /// Set by better-auth after repeated wrong 2FA codes.
+  lockedUntil             DateTime?
+
+  @@index([secret])
+  @@index([userId])
+  @@map("twoFactor")
+}
+
+model Passkey {
+  id           String    @id
+  name         String?
+  publicKey    String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialID String
+  counter      Int
+  deviceType   String
+  backedUp     Boolean
+  transports   String?
+  createdAt    DateTime? @default(now())
+  aaguid       String?
+
+  @@index([userId])
+  @@index([credentialID])
+  @@map("passkey")
+}
+
+/// better-auth rate-limit storage ("database"), shared by every serverless instance.
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rateLimit")
 }
 
 model Verification {
@@ -193,6 +248,7 @@ model Product {
   updatedAt        DateTime    @updatedAt
   orderItems       OrderItem[]
 
+  @@index([categoryId, isActive])
   @@map("product")
 }
 
@@ -273,8 +329,9 @@ model AuditLog {
   id           String   @id @default(cuid())
   /// User who performed the action. Null = system / cron / unauthenticated
   /// edge case (we should never see this in practice for admin actions).
+  /// No FK on purpose: the log is append-only (DB trigger blocks UPDATE/DELETE), so deleting a
+  /// user must not try to rewrite old rows. The id stays as a forensic reference.
   userId       String?
-  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
   /// Human-readable action slug. Convention: `<resource>:<verb>`,
   /// e.g. `product:create`, `order:status:update`, `coupon:delete`.
   action       String
@@ -290,9 +347,15 @@ model AuditLog {
   /// Best-effort client IP (from x-forwarded-for). Useful when the
   /// admin account is suspected to have been hijacked.
   ip           String?
+  userAgent    String?
+  /// Who acted: a person in the admin UI, the AI assistant (on behalf of userId), the public API, or the system/cron.
+  source       String   @default("human")
+  /// Free-form context, e.g. the AI tool call id or the approval id that authorised it.
+  meta         Json?
   createdAt    DateTime @default(now())
 
   @@index([createdAt])
+  @@index([userId, createdAt])
   @@index([resourceType, resourceId])
   @@map("audit_log")
 }
@@ -393,8 +456,27 @@ model Coupon {
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   orders      Order[]
+  redemptions CouponRedemption[]
 
   @@map("coupon")
+}
+
+/// One row per (coupon, customer, order). The per-customer limit is enforced by counting these
+/// inside the order transaction while holding a row lock on the coupon, so parallel checkouts
+/// cannot both pass a "once per customer" check.
+model CouponRedemption {
+  id         String   @id @default(cuid())
+  couponId   String
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  /// Lowercased, trimmed, gmail dots/plus removed (see normalizeEmail).
+  emailKey   String
+  userId     String?
+  orderId    String   @unique
+  createdAt  DateTime @default(now())
+
+  @@index([couponId, emailKey])
+  @@index([couponId, userId])
+  @@map("coupon_redemption")
 }
 
 model OrderItem {
@@ -417,4 +499,95 @@ model OrderItem {
   position  Int     @default(0)
 
   @@map("order_item")
+}
+
+// ---------- AI store assistant ----------
+
+/// One admin chat with the store assistant. `messages` is the exact Anthropic message history
+/// (content blocks, including thinking blocks) and is only ever appended to, never edited.
+model AiConversation {
+  id        String       @id @default(cuid())
+  userId    String
+  title     String       @default("שיחה חדשה")
+  messages  Json         @default("[]")
+  /// Running token totals for cost caps and the usage screen.
+  inputTokens  Int       @default(0)
+  outputTokens Int       @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  proposals AiProposal[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_conversation")
+}
+
+/// A high-impact change the assistant prepared but did not run. A human with the required
+/// permission approves (runs it) or rejects it from the chat. Expires after 24h.
+model AiProposal {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String // who was chatting
+  tool           String
+  input          Json
+  /// What the human sees before approving: summary + before/after rows.
+  preview        Json
+  permission     String
+  status         String         @default("pending") // pending | approved | rejected | expired | failed
+  result         Json?
+  decidedBy      String?
+  decidedAt      DateTime?
+  createdAt      DateTime       @default(now())
+  expiresAt      DateTime
+
+  @@index([conversationId])
+  @@index([status, expiresAt])
+  @@map("ai_proposal")
+}
+
+/// Undo log for changes the assistant ran directly (small, reversible changes).
+model AiChange {
+  id           String    @id @default(cuid())
+  userId       String
+  conversationId String?
+  tool         String
+  resourceType String
+  resourceId   String
+  before       Json
+  after        Json
+  summary      String    @default("")
+  undoneAt     DateTime?
+  undoneBy     String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([resourceType, resourceId])
+  @@map("ai_change")
+}
+
+/// Fixed-window counters for app rate limits (checkout, coupons, AI, uploads…). Shared by every
+/// serverless instance; one atomic upsert per check (src/lib/rate-limit.ts).
+model AppRateLimit {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+
+  @@index([windowStart])
+  @@map("app_rate_limit")
+}
+
+/// Files staff attach in the assistant chat. Kept short-term (7 days, retention cron) so the assistant
+/// can turn them into product photos by id. Never served directly.
+model AiAttachment {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  mime      String // application/pdf | image/png | image/jpeg | image/webp
+  size      Int
+  data      Bytes
+  fileId    String? // Anthropic Files API id (what the model reads)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("ai_attachment")
 }

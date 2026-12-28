@@ -16,7 +16,12 @@ export async function getCurrentUser() {
   return session?.user ?? null;
 }
 
+/**
+ * @deprecated Use requirePermission / hasPermission from "@/lib/staff". Kept only for storefront
+ * spots that ask "is this a staff member who may see any order" — it now also enforces the
+ * staff rules (verified email, 2FA, short session) through hasPermission.
+ */
 export async function isAdmin() {
-  const user = await getCurrentUser();
-  return user?.role === "admin";
+  const { hasPermission } = await import("@/lib/staff");
+  return hasPermission("orders.read");
 }

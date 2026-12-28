@@ -15,14 +15,18 @@ import {
   ShoppingBasket,
   MessageSquare,
   Upload,
+  ShieldCheck,
+  KeyRound,
 } from "lucide-react";
+import { can, type Permission } from "@/lib/rbac";
+import { useStaffRole } from "./role-context";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { siteConfig } from "@/lib/site-config";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAdminUI } from "@/lib/stores/admin-ui-store";
 
-type NavItem = { href: string; label: string; icon: LucideIcon; badge?: number };
+type NavItem = { href: string; label: string; icon: LucideIcon; badge?: number; perm?: Permission };
 
 export function AdminSidebar({
   pendingOrders = 0,
@@ -42,24 +46,32 @@ export function AdminSidebar({
   }, []);
 
   const nav: NavItem[] = [
-    { href: "/admin", label: "דשבורד", icon: LayoutDashboard },
+    { href: "/admin/assistant", label: "העוזר החכם", icon: Sparkles , perm: "ai.use" },
+    { href: "/admin", label: "דשבורד", icon: LayoutDashboard , perm: "dashboard.read" },
     {
       href: "/admin/orders",
       label: "הזמנות",
       icon: ShoppingCart,
       badge: pendingOrders || undefined,
+      perm: "orders.read",
     },
-    { href: "/admin/products", label: "מוצרים", icon: Package },
-    { href: "/admin/import", label: "ייבוא מוצרים", icon: Upload },
-    { href: "/admin/categories", label: "קטגוריות", icon: FolderTree },
-    { href: "/admin/customers", label: "לקוחות", icon: Users },
-    { href: "/admin/abandoned-carts", label: "עגלות נטושות", icon: ShoppingBasket },
-    { href: "/admin/coupons", label: "קופונים", icon: Ticket },
-    { href: "/admin/popups", label: "פופאפים", icon: MessageSquare },
-    { href: "/admin/ai", label: "AI", icon: Sparkles },
-    { href: "/admin/settings", label: "הגדרות", icon: Settings },
+    { href: "/admin/products", label: "מוצרים", icon: Package , perm: "products.read" },
+    { href: "/admin/import", label: "ייבוא מוצרים", icon: Upload , perm: "import.run" },
+    { href: "/admin/categories", label: "קטגוריות", icon: FolderTree , perm: "categories.write" },
+    { href: "/admin/customers", label: "לקוחות", icon: Users , perm: "customers.read" },
+    { href: "/admin/abandoned-carts", label: "עגלות נטושות", icon: ShoppingBasket , perm: "customers.read" },
+    { href: "/admin/coupons", label: "קופונים", icon: Ticket , perm: "coupons.write" },
+    { href: "/admin/popups", label: "פופאפים", icon: MessageSquare , perm: "content.write" },
+    { href: "/admin/ai", label: "הגדרות AI", icon: Sparkles , perm: "settings.write" },
+    { href: "/admin/privacy", label: "בקשות פרטיות", icon: KeyRound , perm: "customers.export" },
+    { href: "/admin/staff", label: "צוות והרשאות", icon: Users , perm: "staff.manage" },
+    { href: "/admin/audit", label: "יומן פעולות", icon: ShieldCheck , perm: "audit.read" },
+    { href: "/admin/security", label: "האבטחה שלי", icon: KeyRound },
+    { href: "/admin/settings", label: "הגדרות", icon: Settings , perm: "settings.write" },
   ];
 
+  const role = useStaffRole();
+  const visibleNav = nav.filter((i) => !i.perm || can(role, i.perm));
   const isCollapsed = mounted && collapsed && !mobile;
 
   return (
@@ -100,7 +112,7 @@ export function AdminSidebar({
       {/* Nav */}
       <nav className="flex-1 py-3 overflow-y-auto">
         <ul className={cn("space-y-0.5", isCollapsed ? "px-2" : "px-3")}>
-          {nav.map((item) => {
+          {visibleNav.map((item) => {
             const active =
               item.href === "/admin"
                 ? pathname === "/admin"

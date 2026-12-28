@@ -41,6 +41,7 @@ import {
   bulkUpdateOrderStatus,
   bulkDeleteOrders,
 } from "@/lib/admin/orders-actions";
+import { exportOrdersCsv } from "@/lib/admin/export-actions";
 import { cn } from "@/lib/utils";
 
 type Order = {
@@ -111,30 +112,23 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
   }
 
   function handleExportCsv() {
-    const rows = orders.filter((o) => selected.has(o.id));
-    const header = ["id", "status", "customer", "email", "total", "items", "created_at"];
-    const csv = [
-      header.join(","),
-      ...rows.map((r) =>
-        [
-          r.id,
-          r.status,
-          `"${r.customerFullName.replace(/"/g, '""')}"`,
-          r.customerEmail,
-          r.total,
-          r.itemsCount,
-          r.createdAt.toISOString(),
-        ].join(","),
-      ),
-    ].join("\n");
-    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `orders-${format(new Date(), "yyyy-MM-dd-HHmm")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`יוצאו ${rows.length} הזמנות`);
+    // Built on the server: permission + step-up check, formula-safe CSV,
+    // and an audit log entry for the personal-data export.
+    startTransition(async () => {
+      const result = await exportOrdersCsv(Array.from(selected));
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      const blob = new Blob([result.csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = result.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`יוצאו ${result.count} הזמנות`);
+    });
   }
 
   const selectedTotal = useMemo(

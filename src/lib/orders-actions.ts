@@ -1,5 +1,12 @@
 "use server";
 
+import { hasPermission } from "@/lib/staff";
+import { timingSafeEqual } from "node:crypto";
+
+function safeEqual(a: string, b: string) {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 import { after } from "next/server";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
@@ -26,7 +33,7 @@ import {
   orderConfirmationEmail,
   adminNewOrderEmail,
 } from "@/lib/email/templates";
-import { markCartRecovered } from "@/lib/abandoned-cart-actions";
+import { markCartRecovered } from "@/lib/abandoned-cart";
 import { rateLimit, getClientIp, POLICIES } from "@/lib/rate-limit";
 
 // ---------- schemas ----------
@@ -79,9 +86,55 @@ export type PlaceOrderInput = z.infer<typeof placeOrderSchema>;
 
 export type PlaceOrderResult =
   | { ok: true; orderId: string; accessToken: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: "price_changed"; prices?: Record<string, number> };
 
 // ---------- helpers ----------
+
+/** Errors whose message is safe and useful to show the shopper. Anything else stays generic. */
+class CheckoutError extends Error {}
+
+/** Key for per-customer coupon limits: lowercase, and for Gmail ignore dots and +tags. */
+function normalizeEmailKey(email: string) {
+  const [local, domain] = email.toLowerCase().trim().split("@");
+  if (!domain) return email.toLowerCase().trim();
+  const gmail = domain === "gmail.com" || domain === "googlemail.com";
+  const l = gmail ? local.split("+")[0].replace(/\./g, "") : local.split("+")[0];
+  return `${l}@${gmail ? "gmail.com" : domain}`;
+}
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * Re-validate and consume a coupon inside the order transaction. `SELECT … FOR UPDATE` serialises
+ * every checkout using this coupon, so maxUses and the per-customer limit hold under concurrency.
+ */
+async function reserveCoupon(tx: Tx, a: { couponId: string; subtotal: number; userId: string | null; emailKey: string; orderId: string }) {
+  const rows = await tx.$queryRaw<{ id: string; isActive: boolean; expiresAt: Date | null; maxUses: number | null; uses: number; perUserLimit: number | null; minSubtotal: number }[]>`
+    SELECT id, "isActive", "expiresAt", "maxUses", uses, "perUserLimit", "minSubtotal" FROM coupon WHERE id = ${a.couponId} FOR UPDATE`;
+  const c = rows[0];
+  if (!c || !c.isActive || (c.expiresAt && c.expiresAt < new Date()) || a.subtotal < c.minSubtotal) throw new CheckoutError("הקופון לא תקף יותר");
+  if (c.maxUses != null && c.uses >= c.maxUses) throw new CheckoutError("הקופון נוצל במלואו");
+  if (c.perUserLimit != null) {
+    const used = await tx.couponRedemption.count({
+      where: { couponId: a.couponId, OR: [{ emailKey: a.emailKey }, ...(a.userId ? [{ userId: a.userId }] : [])] },
+    });
+    if (used >= c.perUserLimit) throw new CheckoutError("כבר השתמשת בקופון הזה");
+  }
+  await tx.coupon.update({ where: { id: a.couponId }, data: { uses: { increment: 1 } } });
+  await tx.couponRedemption.create({ data: { couponId: a.couponId, emailKey: a.emailKey, userId: a.userId, orderId: a.orderId } });
+}
+
+/** Undo a reservation after a failed payment: stock back, coupon use back, order removed. */
+async function releaseReservation(orderId: string, items: { productId: string; qty: number }[], couponId: string | null) {
+  await prisma.$transaction(async (tx) => {
+    for (const it of items) await tx.product.update({ where: { id: it.productId }, data: { stock: { increment: it.qty } } });
+    if (couponId) {
+      const red = await tx.couponRedemption.deleteMany({ where: { orderId } });
+      if (red.count) await tx.coupon.update({ where: { id: couponId }, data: { uses: { decrement: 1 } } });
+    }
+    await tx.order.delete({ where: { id: orderId } });
+  });
+}
 
 /**
  * Cryptographically random order id. Replaces the old
@@ -113,7 +166,7 @@ async function computeShippingCost(method: ShippingMethod, subtotal: number) {
   // siteConfig fallback. This keeps server-side total in sync with what
   // the cart bar showed the customer.
   const settings = await getSiteSettings();
-  return subtotal >= settings.shop.freeShippingMin ? 0 : 30;
+  return subtotal >= settings.shop.freeShippingMin ? 0 : settings.shop.shippingFee;
 }
 
 // ---------- public action ----------
@@ -129,6 +182,14 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
 
   const { customer, shipping, payment, items, couponCode } = parsed.data;
 
+  // Card-testing / bot protection: per IP and per email, checked before any DB work.
+  const ip = await getClientIp();
+  const [rlIp, rlEmail] = await Promise.all([
+    rateLimit(`checkout:ip:${ip}`, POLICIES.checkout),
+    rateLimit(`checkout:email:${customer.email.toLowerCase().trim()}`, POLICIES.checkout),
+  ]);
+  if (!rlIp.ok || !rlEmail.ok) return { ok: false, error: "יותר מדי ניסיונות הזמנה. נסו שוב בעוד כמה דקות." };
+
   // SECURITY: Normalize the email ONCE up-front and use the normalized
   // value EVERYWHERE — perUserLimit lookup, order persistence,
   // abandoned-cart cleanup, customer emails. Otherwise `User@x.com`
@@ -136,18 +197,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   // attackers bypass the per-user coupon cap.
   const customerEmailNormalized = customer.email.toLowerCase().trim();
 
-  // ─────────────────────────────────────────────────────────────────────
-  // SECURITY: Recompute prices from the database, NEVER trust the
-  // client-sent `price`. An attacker who modifies the cart payload to
-  // send `price: 1` would otherwise check out for ₪0.01.
-  //
-  // We fetch every product the client said is in the cart, then build
-  // a fresh items[] from DB rows. The client price is allowed only to
-  // be SAME or LARGER than DB — if the DB price went DOWN since the
-  // customer added it to cart, we use the lower DB price (saves the
-  // customer money, doesn't hurt the merchant). If it went UP, we use
-  // the lower of the two — also kinder to the customer.
-  // ─────────────────────────────────────────────────────────────────────
+  // SECURITY: prices come ONLY from the database. The client may send the price it displayed;
+  // if it differs we stop and ask the shopper to review the cart (never charge a client number).
   const ids = Array.from(new Set(items.map((i) => i.id)));
   const dbProducts = await prisma.product.findMany({
     where: { id: { in: ids }, isActive: true },
@@ -175,42 +226,24 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   }
   const byId = new Map(dbProducts.map((p) => [p.id, p]));
 
-  type SafeItem = {
-    productId: string;
-    name: string;
-    image: string;
-    size: string | null;
-    price: number;
-    qty: number;
-  };
-
+  type SafeItem = { productId: string; name: string; image: string; size: string | null; price: number; qty: number };
   const safeItems: SafeItem[] = [];
   let subtotal = 0;
   for (const cartItem of items) {
     const p = byId.get(cartItem.id)!;
-    // Use the lower of (DB current price, client cached price) so the
-    // customer never gets surprised by a price increase that happened
-    // mid-cart but also can't underpay.
-    const trustedPrice =
-      typeof cartItem.price === "number"
-        ? Math.min(p.price, cartItem.price)
-        : p.price;
-    if (trustedPrice < 0) {
-      return { ok: false, error: "מחיר לא תקין" };
+    if (typeof cartItem.price === "number" && cartItem.price !== p.price) {
+      return {
+        ok: false,
+        error: `המחיר של ${p.name} עודכן. הסכום בעגלה תוקן, בדקו אותו ואשרו שוב.`,
+        code: "price_changed",
+        prices: Object.fromEntries(dbProducts.map((x) => [x.id, x.price])),
+      };
     }
-    // Quick stock pre-check (real atomic decrement happens in the tx).
     if (p.stock < cartItem.qty) {
       return { ok: false, error: `אזל המלאי של ${p.name}` };
     }
-    subtotal += trustedPrice * cartItem.qty;
-    safeItems.push({
-      productId: p.id,
-      name: p.name,
-      image: p.image,
-      size: cartItem.size ?? null,
-      price: trustedPrice,
-      qty: cartItem.qty,
-    });
+    subtotal += p.price * cartItem.qty;
+    safeItems.push({ productId: p.id, name: p.name, image: p.image, size: cartItem.size ?? null, price: p.price, qty: cartItem.qty });
   }
 
   const shippingCost = await computeShippingCost(shipping.method, subtotal);
@@ -228,32 +261,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
     couponId = validation.applied.couponId;
     appliedCouponCode = validation.applied.code;
 
-    // SECURITY: Per-user coupon limit. Count this customer's prior
-    // successful uses of THIS coupon (by userId if logged in, otherwise
-    // by email). If they've hit the cap, reject.
-    //
-    // Why this matters: without it, a "first order discount" coupon
-    // could be reused by the same customer N times by checking out
-    // as a guest with the same email but different fingerprints.
-    const me2 = await getCurrentUser();
-    const perUserLimit = await prisma.coupon
-      .findUnique({ where: { id: couponId }, select: { perUserLimit: true } })
-      .then((c) => c?.perUserLimit ?? null);
-    if (perUserLimit != null) {
-      const priorUses = await prisma.order.count({
-        where: {
-          couponId,
-          status: { not: "cancelled" },
-          OR: [
-            ...(me2?.id ? [{ userId: me2.id }] : []),
-            { customerEmail: customerEmailNormalized },
-          ],
-        },
-      });
-      if (priorUses >= perUserLimit) {
-        return { ok: false, error: "כבר השתמשת בקופון הזה" };
-      }
-    }
+    // Per-customer limit, maxUses, expiry and minimum are re-checked inside the transaction
+    // under a row lock (see reserveCoupon), so parallel checkouts cannot slip past them.
   }
 
   const total = Math.max(0, subtotal - discount) + shippingCost;
@@ -282,6 +291,9 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
   // inside the success callback (after provider.complete succeeds).
   // Otherwise a payment captured without the order persisted = manual
   // refund. The current inline mock flow is fine for local/test only.
+  // Card data never reaches this server in production: the real provider uses a hosted payment page
+  // (PCI SAQ A). The inline mock below exists only for local/test and is refused in production by
+  // selectProvider().
   const provider = await selectProvider();
   // SECURITY: the hosted-page flow (start → redirect → verified callback →
   // webhook) is not built in this codebase yet. Only the mock settles
@@ -298,70 +310,21 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
       error: "התשלום באתר עדיין לא חובר לחברת הסליקה. אנא צרו קשר להשלמת ההזמנה.",
     };
   }
-  const paymentResult = await processPayment({
-    method: payment.method,
-    amount: total,
-    cardNumber: payment.cardNumber ?? undefined,
-  });
 
-  if (!paymentResult.ok) {
-    return { ok: false, error: paymentResult.error };
-  }
-
-  // ─────────────────────────────────────────────────────────────────────
-  // SECURITY: Race-safe persistence.
-  //   • Stock decrement is gated on (stock >= qty) inside the tx. If the
-  //     last unit was just bought by another request, the updateMany
-  //     returns count=0 and we throw → tx rolls back, payment refund
-  //     handled by the catch block.
-  //   • Coupon use is incremented inside the tx with the same guard
-  //     (uses < maxUses). If a parallel order just hit the cap, our
-  //     updateMany returns count=0 and we roll back. The customer
-  //     gets a friendly error.
-  // ─────────────────────────────────────────────────────────────────────
+  // 1) Reserve: stock, coupon and the order row in ONE transaction (all or nothing).
   const orderId = generateOrderId();
   const accessToken = generateAccessToken();
+  const emailKey = normalizeEmailKey(customerEmailNormalized);
   try {
     await prisma.$transaction(async (tx) => {
-      // Atomic stock decrement, one product at a time. We use
-      // updateMany so we can guard on `stock >= qty` in the WHERE.
       for (const it of safeItems) {
         const r = await tx.product.updateMany({
           where: { id: it.productId, stock: { gte: it.qty } },
           data: { stock: { decrement: it.qty } },
         });
-        if (r.count === 0) {
-          throw new Error(`אזל המלאי של ${it.name}`);
-        }
+        if (r.count === 0) throw new CheckoutError(`אזל המלאי של ${it.name}`);
       }
-
-      // Atomic coupon use increment. If maxUses is set, we only
-      // succeed if uses<maxUses RIGHT NOW (no TOCTOU).
-      if (couponId) {
-        const r = await tx.coupon.updateMany({
-          where: {
-            id: couponId,
-            isActive: true,
-            OR: [
-              { maxUses: null },
-              { maxUses: { gt: 0 }, uses: { lt: 999_999_999 } }, // placeholder to keep the OR sane
-            ],
-          },
-          data: { uses: { increment: 1 } },
-        });
-        if (r.count === 0) {
-          throw new Error("הקופון לא תקף יותר");
-        }
-        // Second-pass check: reject if we just pushed over maxUses.
-        const after = await tx.coupon.findUnique({
-          where: { id: couponId },
-          select: { uses: true, maxUses: true },
-        });
-        if (after?.maxUses != null && after.uses > after.maxUses) {
-          throw new Error("הקופון נוצל במלואו");
-        }
-      }
-
+      if (couponId) await reserveCoupon(tx, { couponId, subtotal, userId: me?.id ?? null, emailKey, orderId });
       await tx.order.create({
         data: {
           id: orderId,
@@ -378,34 +341,38 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlaceOrderResu
           shippingNotes: shipping.notes ?? null,
           shippingCost,
           paymentMethod: payment.method,
-          paymentLast4: paymentResult.last4,
-          paymentReference: paymentResult.reference,
+          paymentLast4: null,
+          paymentReference: null,
           subtotal,
           discount,
           couponId,
           couponCode: appliedCouponCode,
           total,
           items: {
-            create: safeItems.map((i, idx) => ({
-              productId: i.productId,
-              name: i.name,
-              image: i.image,
-              size: i.size,
-              price: i.price,
-              qty: i.qty,
-              position: idx,
-            })),
+            create: safeItems.map((i, idx) => ({ productId: i.productId, name: i.name, image: i.image, size: i.size, price: i.price, qty: i.qty, position: idx })),
           },
         },
       });
-    });
+    }, { isolationLevel: "ReadCommitted", timeout: 15_000 });
   } catch (err) {
-    console.error("[placeOrder] failed:", err);
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "שמירת ההזמנה נכשלה",
-    };
+    if (err instanceof CheckoutError) return { ok: false, error: err.message };
+    console.error("[placeOrder] reserve failed:", err);
+    return { ok: false, error: "שמירת ההזמנה נכשלה. לא חויבתם. נסו שוב בעוד רגע." };
   }
+
+  // 2) Charge (mock only; the real provider confirms server-to-server against the frozen total).
+  const paymentResult = await processPayment({
+    method: payment.method,
+    amount: total,
+    cardNumber: process.env.NODE_ENV === "production" ? undefined : (payment.cardNumber ?? undefined),
+  });
+
+  // 3) Payment failed → release everything that was reserved.
+  if (!paymentResult.ok) {
+    await releaseReservation(orderId, safeItems, couponId).catch((e) => console.error("[placeOrder] release failed:", e));
+    return { ok: false, error: paymentResult.error };
+  }
+  await prisma.order.update({ where: { id: orderId }, data: { paymentLast4: paymentResult.last4, paymentReference: paymentResult.reference } });
 
   revalidatePath("/admin/orders");
   revalidatePath("/account");
@@ -502,11 +469,10 @@ export async function getOrderForCustomer(orderId: string, accessToken?: string 
 
   // Owner check (logged-in customer)
   if (me?.id && order.userId === me.id) return order;
-  // Admin check
-  if (me?.role === "admin") return order;
-  // Token check (constant-time-ish, sufficient here because the
-  // tokens are 192 bits of entropy and we're not hot-looped)
-  if (accessToken && order.accessToken && accessToken === order.accessToken) {
+  // Staff check (role + verified email + 2FA + short session, see src/lib/staff.ts)
+  if (await hasPermission("orders.read")) return order;
+  // Token check: 192-bit token, compared in constant time.
+  if (accessToken && order.accessToken && safeEqual(accessToken, order.accessToken)) {
     return order;
   }
   return null;

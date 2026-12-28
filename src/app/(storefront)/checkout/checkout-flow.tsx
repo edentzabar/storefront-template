@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { useCart } from "@/lib/stores/cart-store";
 import { useShopSettings } from "@/components/site/shop-settings-provider";
 import { placeOrder, validateCouponForCart } from "@/lib/orders-actions";
-import { saveAbandonedCart } from "@/lib/abandoned-cart-actions";
+import { saveAbandonedCart } from "@/lib/cart-actions";
 import { formatPrice } from "@/lib/format";
 import { siteConfig } from "@/lib/site-config";
 
@@ -30,7 +30,7 @@ export function CheckoutFlow() {
   const items = useCart((s) => s.items);
   const total = useCart((s) => s.total());
   const clearCart = useCart((s) => s.clear);
-  const { freeShippingMin } = useShopSettings();
+  const { freeShippingMin, shippingFee } = useShopSettings();
   const [mounted, setMounted] = useState(false);
   const [step, setStep] = useState<Step>("details");
   const [submitting, setSubmitting] = useState(false);
@@ -73,7 +73,7 @@ export function CheckoutFlow() {
       ? 0
       : total >= freeShippingMin
       ? 0
-      : 30;
+      : shippingFee;
   const discountAmount = appliedCoupon?.discount ?? 0;
   const finalTotal = Math.max(0, total - discountAmount) + shippingCost;
 
@@ -128,13 +128,10 @@ export function CheckoutFlow() {
       saveAbandonedCart({
         email: customer.email,
         customerName: customer.fullName || null,
+        // Only product references: the server rebuilds name/price/image from the DB.
         items: items.map((i) => ({
-          id: i.id,
-          slug: i.slug,
-          name: i.name,
-          image: i.image,
+          productId: i.id,
           size: i.size,
-          price: i.price,
           qty: i.qty,
         })),
       }).catch(() => {
@@ -190,6 +187,7 @@ export function CheckoutFlow() {
       couponCode: appliedCoupon?.code ?? null,
     });
     if (!result.ok) {
+      if (result.prices) useCart.getState().updatePrices(result.prices);
       toast.error(result.error);
       setSubmitting(false);
       return;
@@ -258,7 +256,7 @@ export function CheckoutFlow() {
             </h2>
             <div className="space-y-3">
               {[
-                { method: "standard" as const, label: "משלוח רגיל (2-4 ימי עסקים)", price: total >= freeShippingMin ? "חינם" : "₪30" },
+                { method: "standard" as const, label: "משלוח רגיל (2-4 ימי עסקים)", price: total >= freeShippingMin ? "חינם" : `₪${shippingFee}` },
                 { method: "express" as const, label: "אקספרס 24 שעות", price: "₪35" },
                 { method: "pickup" as const, label: "איסוף עצמי מהסטודיו (תל אביב)", price: "חינם" },
               ].map((opt) => (

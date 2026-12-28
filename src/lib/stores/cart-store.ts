@@ -14,6 +14,8 @@ type CartState = {
   remove: (key: string) => void;
   setQty: (key: string, qty: number) => void;
   changeQty: (key: string, delta: number) => void;
+  /** Current prices from the server, by product id (after a price changed mid-cart). */
+  updatePrices: (prices: Record<string, number>) => void;
   clear: () => void;
   replace: (items: CartItem[]) => void;
   count: () => number;
@@ -77,6 +79,8 @@ export const useCart = create<CartState>()(
         if (!item) return;
         get().setQty(key, item.qty + delta);
       },
+      updatePrices: (prices) =>
+        set({ items: get().items.map((i) => (i.id in prices ? { ...i, price: prices[i.id] } : i)) }),
       clear: () => set({ items: [] }),
       replace: (items) => set({ items }),
       count: () => get().items.reduce((s, i) => s + i.qty, 0),

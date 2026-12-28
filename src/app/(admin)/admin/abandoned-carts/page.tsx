@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { format, formatDistanceToNow } from "date-fns";
 import { he } from "date-fns/locale";
@@ -13,14 +14,19 @@ export const metadata: Metadata = {
 };
 
 export default async function AbandonedCartsPage() {
+  await requirePagePermission("customers.read", "/admin/abandoned-carts");
   const carts = await prisma.abandonedCart.findMany({
     orderBy: { updatedAt: "desc" },
     take: 100,
   });
 
+  // The cron stores the epoch (1970) as a "skipped, not emailed" marker
+  // (per-address cooldown or no purchasable items left).
+  const wasEmailed = (d: Date | null) => !!d && d.getTime() > 0;
+
   const totals = {
     total: carts.length,
-    sent: carts.filter((c) => c.reminderSentAt).length,
+    sent: carts.filter((c) => wasEmailed(c.reminderSentAt)).length,
     recovered: carts.filter((c) => c.recoveredAt).length,
     revenueLost: carts
       .filter((c) => !c.recoveredAt)
@@ -108,7 +114,7 @@ export default async function AbandonedCartsPage() {
                     <td className="px-4 py-3 align-middle">
                       <StatusBadge
                         recovered={!!c.recoveredAt}
-                        reminderSent={!!c.reminderSentAt}
+                        reminderSent={wasEmailed(c.reminderSentAt)}
                       />
                     </td>
                   </tr>

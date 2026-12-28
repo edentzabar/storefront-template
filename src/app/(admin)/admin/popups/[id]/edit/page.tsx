@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 type Params = { params: Promise<{ id: string }> };
 
 export default async function EditPopupPage({ params }: Params) {
+  await requirePagePermission("content.write", "/admin/popups/[id]/edit");
   const { id } = await params;
   const popup = await prisma.popupCampaign.findUnique({ where: { id } });
   if (!popup) notFound();

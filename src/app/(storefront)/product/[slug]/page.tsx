@@ -12,6 +12,7 @@ import { ProductDetail } from "@/components/site/product-detail";
 import { ProductCard } from "@/components/site/product-card";
 import { RecentlyViewedTracker } from "@/components/site/recently-viewed-tracker";
 import { RecentlyViewedStrip } from "@/components/site/recently-viewed-strip";
+import { JsonLd } from "@/components/json-ld";
 
 export async function generateStaticParams() {
   const slugs = await getAllProductSlugs();
@@ -112,10 +113,7 @@ export default async function ProductPage({ params }: Params) {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify([productJsonLd, breadcrumbJsonLd]) }}
-      />
+      <JsonLd data={[productJsonLd, breadcrumbJsonLd]} />
       <Breadcrumbs
         items={[
           { label: "בית", href: "/" },

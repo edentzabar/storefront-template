@@ -139,7 +139,7 @@ export function MultiImageField({
       <input
         ref={inputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/avif,image/svg+xml"
+        accept="image/jpeg,image/png,image/webp,image/avif"
         multiple
         className="hidden"
         onChange={(e) => {

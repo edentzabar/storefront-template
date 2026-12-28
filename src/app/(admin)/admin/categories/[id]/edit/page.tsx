@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 type Params = { params: Promise<{ id: string }> };
 
 export default async function EditCategoryPage({ params }: Params) {
+  await requirePagePermission("categories.write", "/admin/categories/[id]/edit");
   const { id } = await params;
   const [category, existingChildren] = await Promise.all([
     prisma.category.findUnique({ where: { id } }),

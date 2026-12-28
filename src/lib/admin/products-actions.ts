@@ -1,11 +1,14 @@
 "use server";
 
+import { actionError } from "@/lib/action-errors";
+import { requirePermission } from "@/lib/staff";
+import { audit } from "@/lib/audit";
+
 import { revalidatePath } from "next/cache";
 import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 import {
   uniqueProductSlug,
   uniqueProductSku,
@@ -90,9 +93,7 @@ function formDataToObject(formData: FormData) {
 }
 
 async function assertAdmin() {
-  if (!(await isAdmin())) {
-    throw new Error("Unauthorized");
-  }
+  return requirePermission("products.write");
 }
 
 export async function createProduct(_: ProductFormState, formData: FormData): Promise<ProductFormState> {
@@ -145,8 +146,11 @@ export async function createProduct(_: ProductFormState, formData: FormData): Pr
         },
       });
     });
+    await audit("product:create", "product", parsed.data.slug, {
+      after: { name: parsed.data.name, price: parsed.data.price, stock: parsed.data.stock },
+    });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה ביצירה" };
+    return { ok: false, error: actionError(err, "שגיאה ביצירה", "products-actions") };
   }
   revalidatePath("/admin/products");
   revalidateStorefront();
@@ -173,9 +177,21 @@ export async function updateProduct(
   // notifications afterwards. Fetch the current stock first.
   const previous = await prisma.product.findUnique({
     where: { id: productId },
-    select: { stock: true },
+    select: {
+      stock: true, price: true, name: true, categoryId: true, image: true,
+      isActive: true, isFeatured: true, sortOrder: true,
+    },
   });
-  const wasOutOfStock = (previous?.stock ?? 0) === 0;
+  if (!previous) return { ok: false, error: "המוצר לא נמצא" };
+  // Changing a price needs its own permission (content staff may edit everything else).
+  if (previous.price !== parsed.data.price) {
+    try {
+      await requirePermission("products.price");
+    } catch {
+      return { ok: false, error: "אין לך הרשאה לשנות מחירים", fieldErrors: { price: "אין הרשאה לשנות מחיר" } };
+    }
+  }
+  const wasOutOfStock = previous.stock === 0;
   const willBeInStock = parsed.data.stock > 0;
   try {
     // Dedupe against OTHER products — excludeId keeps this row from
@@ -209,13 +225,30 @@ export async function updateProduct(
         },
       });
     });
+    const after = {
+      name: parsed.data.name,
+      price: parsed.data.price,
+      stock: parsed.data.stock,
+      categoryId: parsed.data.categoryId,
+      image: parsed.data.image,
+      isActive: parsed.data.isActive,
+      isFeatured: parsed.data.isFeatured,
+      sortOrder: parsed.data.sortOrder,
+    };
+    const changed = (Object.keys(after) as (keyof typeof after)[]).filter((k) => previous[k] !== after[k]);
+    if (changed.length) {
+      await audit("product:update", "product", parsed.data.slug, {
+        before: Object.fromEntries(changed.map((k) => [k, previous[k]])),
+        after: Object.fromEntries(changed.map((k) => [k, after[k]])),
+      });
+    }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה בעדכון" };
+    return { ok: false, error: actionError(err, "שגיאה בעדכון", "products-actions") };
   }
   // Restock notification — fire-and-forget. Lazy-imported so this
   // dependency doesn't load when stock didn't transition.
   if (wasOutOfStock && willBeInStock) {
-    const { notifyRestockWaitlist } = await import("@/lib/restock-actions");
+    const { notifyRestockWaitlist } = await import("@/lib/restock");
     notifyRestockWaitlist(productId).catch(() => {});
   }
   revalidatePath("/admin/products");
@@ -233,7 +266,7 @@ export async function deleteProduct(productId: string) {
     // order to a live product simply becomes null.
     await prisma.product.delete({ where: { id: productId } });
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "שגיאה במחיקה" };
+    return { ok: false, error: actionError(err, "שגיאה במחיקה", "products-actions") };
   }
   revalidatePath("/admin/products");
   revalidateStorefront();

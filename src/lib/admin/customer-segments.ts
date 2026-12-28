@@ -1,3 +1,4 @@
+import { isStaffRole } from "@/lib/rbac";
 import { differenceInDays } from "date-fns";
 
 export type CustomerSegment =
@@ -25,7 +26,7 @@ const AT_RISK_DAYS = 60;
 const LAPSED_DAYS = 180;
 
 export function computeSegments(input: {
-  role: "customer" | "admin";
+  role: string;
   totalSpent: number;
   totalOrders: number;
   createdAt: Date;
@@ -33,7 +34,7 @@ export function computeSegments(input: {
 }): CustomerSegment[] {
   const segments: CustomerSegment[] = [];
 
-  if (input.role === "admin") {
+  if (isStaffRole(input.role)) {
     segments.push({ key: "admin", label: "מנהל", tone: TONES.slate });
   }
 

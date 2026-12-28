@@ -1,30 +1,16 @@
 import "server-only";
 import { siteConfig } from "@/lib/site-config";
 import { brandPalette } from "@/lib/brand";
+import type { HydratedCartItem } from "@/lib/abandoned-cart";
+import { escapeHtml, safeEmailUrl } from "@/lib/email/escape";
 
 const PALETTE = brandPalette;
 
-type CartItem = {
-  id: string;
-  slug?: string;
-  name: string;
-  image: string;
-  size?: string | null;
-  price: number;
-  qty: number;
-};
+// Always built server-side from the Product table (see hydrateCartItems).
+type CartItem = HydratedCartItem;
 
 function fmtPrice(value: number) {
   return `₪${value.toLocaleString("he-IL")}`;
-}
-
-function escapeHtml(s: string) {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 export function abandonedCartEmail(opts: {
@@ -33,24 +19,26 @@ export function abandonedCartEmail(opts: {
   subtotal: number;
   recoveryUrl: string;
 }) {
-  const greeting = opts.customerName
-    ? `שלום ${escapeHtml(opts.customerName.split(" ")[0])},`
-    : "שלום,";
+  // The name is shopper-supplied: use the first word only, short, and
+  // never anything that looks like a link or address.
+  const firstName = (opts.customerName ?? "").trim().split(/\s+/)[0]?.slice(0, 30) ?? "";
+  const greeting =
+    firstName && !/[./:@\\]/.test(firstName) ? `שלום ${escapeHtml(firstName)},` : "שלום,";
 
   const itemRows = opts.items
     .map((item) => {
-      const imgSrc = item.image.startsWith("http")
-        ? item.image
-        : `${siteConfig.url}${item.image}`;
+      // Every URL and attribute is escaped; product data comes from the DB,
+      // but defense in depth keeps a bad import from breaking out of the tag.
+      const imgSrc = safeEmailUrl(item.image, "");
       return `
       <tr>
         <td style="padding:12px 0;border-bottom:1px solid ${PALETTE.border};width:64px;">
-          <img src="${imgSrc}" alt="" width="56" height="64" style="display:block;border:0;object-fit:cover;border-radius:4px;" />
+          ${imgSrc ? `<img src="${imgSrc}" alt="" width="56" height="64" style="display:block;border:0;object-fit:cover;border-radius:4px;" />` : ""}
         </td>
         <td style="padding:12px 12px;border-bottom:1px solid ${PALETTE.border};">
           <div style="font-weight:500;color:${PALETTE.primary};">${escapeHtml(item.name)}</div>
           <div style="font-size:11px;color:${PALETTE.textSoft};margin-top:2px;">
-            כמות ${item.qty}${item.size ? ` · מידה ${escapeHtml(item.size)}` : ""}
+            כמות ${Number(item.qty)}${item.size ? ` · מידה ${escapeHtml(item.size)}` : ""}
           </div>
         </td>
         <td style="padding:12px 0;border-bottom:1px solid ${PALETTE.border};text-align:left;font-variant-numeric:tabular-nums;">
@@ -67,7 +55,7 @@ export function abandonedCartEmail(opts: {
     <p style="margin:0 0 24px 0;font-size:14px;color:${PALETTE.textSoft};line-height:1.7;">
       ${greeting}
       <br/>
-      שמרנו את העגלה שלך כדי שתוכל/י לחזור ולסיים בכל רגע. כל הפריטים זמינים — אבל מלאי לא תמיד מחכה.
+      שמרנו את העגלה שלך כדי שתוכל/י לחזור ולסיים בכל רגע. כל הפריטים זמינים, אבל מלאי לא תמיד מחכה.
     </p>
 
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:16px;">
@@ -84,7 +72,7 @@ export function abandonedCartEmail(opts: {
     <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:0 auto;">
       <tr>
         <td style="background:${PALETTE.primary};">
-          <a href="${opts.recoveryUrl}" style="display:inline-block;padding:14px 32px;color:#ffffff;text-decoration:none;font-size:13px;letter-spacing:0.2em;text-transform:uppercase;font-weight:500;">
+          <a href="${safeEmailUrl(opts.recoveryUrl)}" style="display:inline-block;padding:14px 32px;color:#ffffff;text-decoration:none;font-size:13px;letter-spacing:0.2em;text-transform:uppercase;font-weight:500;">
             חזרה לעגלה
           </a>
         </td>
@@ -92,7 +80,7 @@ export function abandonedCartEmail(opts: {
     </table>
 
     <p style="margin:28px 0 0 0;font-size:12px;color:${PALETTE.textSoft};text-align:center;line-height:1.6;">
-      הקישור שמור עבורך — לחיצה אחת ותחזור לאיפה שעצרת.
+      הקישור שמור עבורך: לחיצה אחת ותחזור לאיפה שעצרת.
     </p>
   `;
 
@@ -101,7 +89,7 @@ export function abandonedCartEmail(opts: {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>${siteConfig.name}</title>
+    <title>${escapeHtml(siteConfig.name)}</title>
   </head>
   <body style="margin:0;padding:0;background:${PALETTE.bg};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Heebo',Arial,sans-serif;color:${PALETTE.text};">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${PALETTE.bg};padding:24px 12px;">
@@ -118,7 +106,7 @@ export function abandonedCartEmail(opts: {
             <tr>
               <td style="padding:16px 32px 28px 32px;border-top:1px solid ${PALETTE.border};text-align:center;font-size:11px;color:${PALETTE.textSoft};line-height:1.6;">
                 ${siteConfig.contact.email} · ${siteConfig.contact.phone}<br/>
-                <a href="${siteConfig.url}" style="color:${PALETTE.accentDark};text-decoration:none;">${siteConfig.url.replace(/^https?:\/\//, "")}</a>
+                <a href="${safeEmailUrl(siteConfig.url)}" style="color:${PALETTE.accentDark};text-decoration:none;">${siteConfig.url.replace(/^https?:\/\//, "")}</a>
               </td>
             </tr>
           </table>

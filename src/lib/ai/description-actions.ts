@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
+import { hasPermission } from "@/lib/staff";
 import { getProvider, type ChatMessage, type ImageInput, type ProviderFailureReason } from "./provider";
 
 /**
@@ -22,7 +22,7 @@ const schema = z.object({
   kind: z.enum(["describe", "meta", "seo-title"]).default("describe"),
   /** Optional extra prompt the merchant can add ("focus on craftsmanship",
    *  "target audience: athletes", etc.) */
-  extra: z.string().default(""),
+  extra: z.string().max(500).default(""),
 });
 
 export type GenerateResult =
@@ -30,12 +30,12 @@ export type GenerateResult =
   | { ok: false; reason: "disabled" | "no-provider" | "no-key" | "not-found" | "no-image" | "error"; message: string };
 
 export async function generateDescription(input: z.infer<typeof schema>): Promise<GenerateResult> {
-  if (!(await isAdmin())) {
+  if (!(await hasPermission("ai.use"))) {
     return { ok: false, reason: "error", message: "Unauthorized" };
   }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false, reason: "error", message: parsed.error.message };
+    return { ok: false, reason: "error", message: "בקשה לא תקינה" };
   }
 
   const product = await prisma.product.findUnique({
@@ -78,18 +78,17 @@ export async function generateDescription(input: z.infer<typeof schema>): Promis
     });
     return { ok: true, text: text.trim(), provider: provider.name };
   } catch (err) {
-    return {
-      ok: false,
-      reason: "error",
-      message: err instanceof Error ? err.message : "שגיאה ב-AI",
-    };
+    // Provider errors can carry request ids, model names or key fragments:
+    // log them, return a generic message.
+    console.error("[generateDescription] provider call failed:", err);
+    return { ok: false, reason: "error", message: "שגיאה ביצירת התיאור, נסו שוב" };
   }
 }
 
 const REASON_TEXT: Record<"disabled" | "no-provider" | "no-key" | "ok", string> = {
   disabled: "AI מבוטל. הפעילו ב-/admin/settings → AI.",
   "no-provider": "לא נבחר ספק AI. בחרו ב-/admin/settings → AI.",
-  "no-key": "מפתח API חסר. הכניסו ב-/admin/settings → AI או דרך משתנה סביבה.",
+  "no-key": "מפתח API חסר. יש להגדיר את משתנה הסביבה ANTHROPIC_API_KEY בשרת.",
   ok: "",
 };
 

@@ -1,8 +1,8 @@
-import { redirect } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { he } from "date-fns/locale";
-import { getCurrentUser } from "@/lib/session";
 import { displaySku } from "@/lib/sku";
+import { requirePagePermission, STAFF_MFA_OPTIONAL } from "@/lib/staff";
+import { can } from "@/lib/rbac";
 import { AdminShell } from "@/components/admin/admin-shell";
 import type { AdminNotification } from "@/components/admin/notifications-bell";
 import {
@@ -14,15 +14,17 @@ import {
 export default async function AdminLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/account/login");
-  if (user.role !== "admin") redirect("/");
+  // Coarse gate only. Every page and every action checks its own permission too (layouts are not
+  // re-run on client navigation, so they must never be the only check).
+  const user = await requirePagePermission("dashboard.read");
+  const seesOrders = can(user.role, "orders.read");
+  const seesProducts = can(user.role, "products.read");
 
   // Cached for 30s — avoids re-querying on every admin navigation.
   const [pendingOrders, recentOrders, lowStock] = await Promise.all([
-    getPendingOrdersCount(),
-    getLayoutRecentOrders(3),
-    getLayoutLowStock(5, 5),
+    seesOrders ? getPendingOrdersCount() : 0,
+    seesOrders ? getLayoutRecentOrders(3) : [],
+    seesProducts ? getLayoutLowStock(5, 5) : [],
   ]);
 
   const notifications: AdminNotification[] = [];
@@ -58,7 +60,13 @@ export default async function AdminLayout({
       userEmail={user.email}
       pendingOrders={pendingOrders}
       notifications={notifications}
+      role={user.role}
     >
+      {STAFF_MFA_OPTIONAL && (
+        <div className="mx-8 mt-6 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 px-4 py-2 text-sm">
+          מצב טסטים: אימות דו שלבי לא חובה כרגע לצוות. לפני העלייה לאוויר מבטלים את המצב הזה.
+        </div>
+      )}
       {children}
     </AdminShell>
   );

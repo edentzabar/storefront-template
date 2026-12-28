@@ -12,6 +12,7 @@ import { createContext, useContext } from "react";
  */
 export type ShopSettingsValue = {
   freeShippingMin: number;
+  shippingFee: number;
   shippingDays: string;
   warranty: string;
   returnDays: number;
@@ -39,7 +40,7 @@ export function useShopSettings(): ShopSettingsValue {
     // Defensive default so missing provider doesn't break the cart.
     // In production this should never trigger — the storefront layout
     // always wraps with a provider.
-    return { freeShippingMin: 0, shippingDays: "", warranty: "", returnDays: 14 };
+    return { freeShippingMin: 0, shippingFee: 0, shippingDays: "", warranty: "", returnDays: 14 };
   }
   return ctx;
 }

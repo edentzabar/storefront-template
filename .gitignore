@@ -47,3 +47,5 @@ next-env.d.ts
 
 # Prisma generated client (if custom output used)
 src/generated/
+/.data
+/public/uploads

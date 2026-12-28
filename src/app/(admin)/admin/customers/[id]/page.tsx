@@ -1,3 +1,5 @@
+import { isStaffRole, ROLE_LABELS } from "@/lib/rbac";
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -24,6 +26,7 @@ export const metadata: Metadata = {
 type Params = { params: Promise<{ id: string }> };
 
 export default async function CustomerDetailPage({ params }: Params) {
+  await requirePagePermission("customers.read", "/admin/customers/[id]");
   const { id } = await params;
   const user = await prisma.user.findUnique({
     where: { id },
@@ -218,8 +221,8 @@ export default async function CustomerDetailPage({ params }: Params) {
           <div className="bg-card border border-border rounded-lg p-5">
             <h2 className="text-sm font-medium text-foreground mb-3">תפקיד</h2>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-muted text-sm">
-              {user.role === "admin" ? (
-                <span className="font-medium text-brand-accent">מנהל חנות</span>
+              {isStaffRole(user.role) ? (
+                <span className="font-medium text-brand-accent">{ROLE_LABELS[user.role]}</span>
               ) : (
                 <span className="font-medium text-foreground">לקוח</span>
               )}

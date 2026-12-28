@@ -1,17 +1,21 @@
 "use server";
 
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath } from "next/cache";
 import { revalidateStorefront } from "@/lib/admin/revalidate-storefront";
 import { z } from "zod";
 import { put } from "@vercel/blob";
+import { randomUUID } from "crypto";
+import { safeFetchBuffer } from "@/lib/net/safe-fetch";
+import { sanitizeImage, IMAGE_EXT, IMAGE_MIME } from "@/lib/images/sanitize";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 import { slugify } from "./utils";
 import { uniqueProductSlug } from "../unique-slug";
 import type { ImportResult } from "./types";
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("import.run");
 }
 
 const productSchema = z
@@ -52,43 +56,45 @@ export type ImportBatchResult = Omit<ImportResult, "attempted"> & {
 };
 
 /**
- * Download a remote image and re-upload to Vercel Blob. Returns the new
- * URL on success, or the original URL on any failure (network, missing
- * BLOB token, etc.) — failures must never break import.
+ * Download a remote image and re-upload it to Vercel Blob. Returns the
+ * new URL on success, or null when the image can't be used. The original
+ * remote URL is never kept: it may be an attacker-chosen host, an SVG or
+ * an internal address, and keeping it would hot-link the storefront to it.
+ *
+ * Security: the fetch goes through safeFetchBuffer (https only, private,
+ * loopback, link-local, CGNAT and metadata ranges blocked for IPv4 and
+ * IPv6, every redirect hop re-validated, max 3 hops, 10 MB cap, 15s
+ * timeout). The body must sniff as JPEG/PNG/WebP/AVIF and is re-encoded
+ * with sharp before upload.
  */
-async function downloadToBlob(url: string, baseName: string): Promise<string> {
-  if (!url) return url;
-  // Already on our own Blob — skip
-  if (url.includes("vercel-storage.com")) return url;
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    // No Blob configured — keep the original URL
-    return url;
-  }
+async function downloadToBlob(url: string, baseName: string): Promise<string | null> {
+  if (!url) return null;
+  // Already on our own Blob store: keep as is (exact host check, not substring).
+  if (isOwnBlobUrl(url)) return url;
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
 
   try {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(15_000),
-      // Some shop CDNs block requests without a UA
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; StorefrontImporter/1.0)" },
-    });
-    if (!res.ok) return url;
-
-    const blob = await res.blob();
-    if (blob.size === 0) return url;
-
-    // Guess extension from URL path
-    const pathname = url.split("?")[0];
-    const extMatch = pathname.match(/\.(jpe?g|png|webp|avif|svg|gif)$/i);
-    const ext = extMatch ? extMatch[1].toLowerCase() : "jpg";
-
-    const safeName = `imported/${baseName}.${ext}`;
-    const uploaded = await put(safeName, blob, {
+    const raw = await safeFetchBuffer(url, { maxBytes: 10 * 1024 * 1024, timeoutMs: 15_000, maxRedirects: 3 });
+    const { data, kind } = await sanitizeImage(raw);
+    const safeBase = baseName.replace(/[^a-z0-9-]/gi, "").slice(0, 60) || "image";
+    const uploaded = await put(`imported/${safeBase}-${randomUUID()}.${IMAGE_EXT[kind]}`, data, {
       access: "public",
-      addRandomSuffix: true,
+      addRandomSuffix: false,
+      contentType: IMAGE_MIME[kind],
     });
     return uploaded.url;
+  } catch (err) {
+    console.warn("[import] image rejected", baseName, err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+function isOwnBlobUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname.endsWith(".public.blob.vercel-storage.com");
   } catch {
-    return url; // graceful — fall back to original URL
+    return false;
   }
 }
 
@@ -150,15 +156,25 @@ export async function importProductBatch(input: unknown): Promise<ImportBatchRes
         continue;
       }
       if (downloadImages) {
-        mainImage = await downloadToBlob(mainImage, `${p.sku}-main`);
+        const stored = await downloadToBlob(mainImage, `${p.sku}-main`);
+        if (!stored) {
+          errors.push({ sku: p.sku, reason: "התמונה הראשית לא נטענה (רק https, JPEG/PNG/WebP/AVIF, עד 10MB)" });
+          continue;
+        }
+        mainImage = stored;
+      } else if (!isOwnBlobUrl(mainImage) && !/^\/(?!\/)/.test(mainImage)) {
+        // Without re-hosting, only our own Blob store or site-relative paths are allowed.
+        errors.push({ sku: p.sku, reason: "כתובת תמונה חיצונית מחייבת הורדת תמונות" });
+        continue;
       }
 
-      // Resolve / download gallery images (in parallel)
-      let galleryImages: string[] = p.images;
+      // Resolve / download gallery images (in parallel); failed ones are dropped.
+      let galleryImages: string[] = p.images.filter((u) => isOwnBlobUrl(u) || /^\/(?!\/)/.test(u));
       if (downloadImages && p.images.length > 0) {
-        galleryImages = await Promise.all(
-          p.images.map((url, idx) => downloadToBlob(url, `${p.sku}-${idx + 1}`)),
+        const results = await Promise.all(
+          p.images.slice(0, 20).map((url, idx) => downloadToBlob(url, `${p.sku}-${idx + 1}`)),
         );
+        galleryImages = results.filter((u): u is string => !!u);
       }
 
       // Slug: provided → nameEn → SKU, then de-duplicated with the same

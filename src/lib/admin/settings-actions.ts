@@ -1,22 +1,26 @@
 "use server";
 
+import { requirePermission } from "@/lib/staff";
+
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isAdmin } from "@/lib/session";
 import { audit } from "@/lib/audit";
 import {
   SETTING_KEYS,
   SETTINGS_TAG,
+  isSecretSettingKey,
+  redactSecretSettings,
   type SettingKey,
 } from "@/lib/site-settings";
 
 async function assertAdmin() {
-  if (!(await isAdmin())) throw new Error("Unauthorized");
+  return requirePermission("settings.write");
 }
 
 const NUMERIC_KEYS = new Set<SettingKey>([
   "shop.freeShippingMin",
+  "shop.shippingFee",
   "shop.maxInstallments",
   "shop.returnDays",
 ]);
@@ -31,6 +35,8 @@ export async function updateSiteSettings(input: Record<string, string>) {
   await assertAdmin();
   const updates: { key: SettingKey; value: string | number | boolean }[] = [];
   for (const key of SETTING_KEYS) {
+    // Defense in depth: credentials are env-only and never stored here.
+    if (isSecretSettingKey(key)) continue;
     const raw = input[key];
     if (raw === undefined) continue;
     if (BOOLEAN_KEYS.has(key)) {
@@ -78,9 +84,12 @@ export async function updateSiteSettings(input: Record<string, string>) {
   );
 
   // Settings changes are high-impact (touch every page) so we log
-  // every save with the diff. NOTE: this includes the AI key if it
-  // changed — fine because audit_log is admin-only by gate.
-  await audit("settings:update", "site_setting", null, { before, after });
+  // every save with the diff. Secret-looking keys are redacted so a
+  // credential can never end up in the append-only audit log.
+  await audit("settings:update", "site_setting", null, {
+    before: redactSecretSettings(before),
+    after: redactSecretSettings(after),
+  });
 
   updateTag(SETTINGS_TAG);
   revalidatePath("/", "layout");

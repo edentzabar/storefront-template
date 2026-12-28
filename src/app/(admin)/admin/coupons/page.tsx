@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminCouponsPage() {
+  await requirePagePermission("coupons.write", "/admin/coupons");
   const coupons = await prisma.coupon.findMany({
     orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
   });

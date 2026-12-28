@@ -1,3 +1,4 @@
+import { requirePagePermission } from "@/lib/staff";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -31,6 +32,7 @@ async function loadCategoryTree(): Promise<CategoryTreeForPicker> {
 }
 
 export default async function EditProductPage({ params }: Params) {
+  await requirePagePermission("products.write", "/admin/products/[id]/edit");
   const { id } = await params;
   const [product, categories, settings] = await Promise.all([
     prisma.product.findUnique({
