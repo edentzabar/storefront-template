@@ -3,7 +3,7 @@
 import { actionError } from "@/lib/action-errors";
 import { requirePermission } from "@/lib/staff";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { PopupAudience, PopupFrequency, PopupPage, PopupTrigger } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -72,6 +72,7 @@ export async function createPopup(input: unknown) {
   if (!n.ok) return { ok: false, error: n.error };
   const created = await prisma.popupCampaign.create({ data: n.data });
   revalidatePath("/admin/popups");
+  updateTag("popups");
   revalidatePath("/", "layout");
   return { ok: true, id: created.id };
 }
@@ -83,6 +84,7 @@ export async function updatePopup(id: string, input: unknown) {
   await prisma.popupCampaign.update({ where: { id }, data: n.data });
   revalidatePath("/admin/popups");
   revalidatePath(`/admin/popups/${id}/edit`);
+  updateTag("popups");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -95,6 +97,7 @@ export async function deletePopup(id: string) {
     return { ok: false, error: actionError(err, "שגיאה", "popups-actions") };
   }
   revalidatePath("/admin/popups");
+  updateTag("popups");
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -103,6 +106,7 @@ export async function togglePopupActive(id: string, isActive: boolean) {
   await assertAdmin();
   await prisma.popupCampaign.update({ where: { id }, data: { isActive } });
   revalidatePath("/admin/popups");
+  updateTag("popups");
   revalidatePath("/", "layout");
   return { ok: true };
 }

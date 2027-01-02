@@ -182,3 +182,13 @@ Storefront pages are served from cache, which keeps Vercel cost near zero. To ke
 The original implementation (JACOB Fine Jewelry — luxury jewelry vertical)
 lives in a separate repo and serves as a polished reference deployment.
 This template is the generic source it descended from.
+
+## Cost rules (keep them when you change anything)
+
+Neon bills the time the database is awake and crawlers visit around the clock, so:
+
+- Public pages, 404s and the sitemap read cached data only. Nothing public queries the database per visit.
+- Anything that changes public data must call the refresh helper (`revalidateStorefront()`), otherwise the change shows up to a day late. Scripts that write straight to the database need a redeploy or a save in the admin.
+- No session, cookies, headers or nonce in the public layout, and no proxy/middleware on public pages.
+- No polling faster than 15 minutes, `prefetch={false}` on links to dynamic pages, crons once a day.
+- Before launch: public pages show ○ or ● in `next build`, and a second visit returns `x-vercel-cache: HIT`.

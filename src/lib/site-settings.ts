@@ -199,19 +199,23 @@ export function redactSecretSettings<T extends Record<string, unknown>>(obj: T):
   return out as T;
 }
 
+async function loadSiteSettings(): Promise<EditableSettings> {
+  const settings = defaults();
+  const rows = await prisma.siteSetting.findMany();
+  for (const r of rows) {
+    if (isSecretSettingKey(r.key)) continue;
+    applyOverride(settings, r.key, r.value);
+  }
+  return settings;
+}
+
+const cachedSiteSettings = unstable_cache(loadSiteSettings, ["site-settings-v2"], { revalidate: 86400, tags: [SETTINGS_TAG] }); // bump when EditableSettings changes shape, so no stale cached object lacks a field
+
 /** Cached settings reader. Invalidated by `site-settings` tag on save. */
-export const getSiteSettings = unstable_cache(
-  async (): Promise<EditableSettings> => {
-    const settings = defaults();
-    const rows = await prisma.siteSetting.findMany();
-    for (const r of rows) {
-      if (isSecretSettingKey(r.key)) continue;
-      applyOverride(settings, r.key, r.value);
-    }
-    return settings;
-  },
-  ["site-settings-v2"], // bump when EditableSettings changes shape, so no stale cached object lacks a field
-  { revalidate: 3600, tags: [SETTINGS_TAG] },
-);
+export async function getSiteSettings(): Promise<EditableSettings> {
+  const cached = await cachedSiteSettings();
+  // A build reads the database: the build cache can hold settings from before the last save.
+  return process.env.NEXT_PHASE === "phase-production-build" ? loadSiteSettings() : cached;
+}
 
 export { SETTINGS_TAG };
